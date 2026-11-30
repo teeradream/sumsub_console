@@ -113,12 +113,12 @@ class TvOverlayService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "PS Translator TV Overlay",
+                "SUMSUB TV Overlay",
                 NotificationManager.IMPORTANCE_LOW
             )
             nm.createNotificationChannel(ch)
             val notif = Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("PS Translator TV")
+                .setContentTitle("SUMSUB TV")
                 .setContentText("กำลังแสดงซับไตเติ้ลลอยทับหน้าจอทีวี")
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .build()
@@ -126,7 +126,7 @@ class TvOverlayService : Service() {
         } else {
             @Suppress("DEPRECATION")
             val notif = Notification.Builder(this)
-                .setContentTitle("PS Translator TV")
+                .setContentTitle("SUMSUB TV")
                 .setContentText("กำลังแสดงซับไตเติ้ลลอยทับหน้าจอทีวี")
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .build()

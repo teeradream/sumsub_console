@@ -105,19 +105,19 @@ class TvMainActivity : AppCompatActivity() {
                 it.type == TvInputInfo.TYPE_HDMI || it.isPassthroughInput
             }
             if (hdmiInputs.isEmpty()) {
-                btnSelectHdmi.text = "📺 ช่อง HDMI: ใช้โหมดลอยทับ"
+                btnSelectHdmi.text = "ช่อง HDMI: ใช้โหมดลอยทับ"
             } else {
                 val savedId = prefs.getString("hdmi_input_id", null)
                 val idx = hdmiInputs.indexOfFirst { it.id == savedId }
                 if (idx >= 0) {
                     tuneHdmi(idx)
                 } else {
-                    btnSelectHdmi.text = "📺 เลือกช่อง HDMI (${hdmiInputs.size})"
+                    btnSelectHdmi.text = "เลือกช่อง HDMI (${hdmiInputs.size})"
                 }
             }
         } catch (_: Exception) {
             hdmiInputs = emptyList()
-            btnSelectHdmi.text = "📺 ช่อง HDMI: ใช้โหมดลอยทับ"
+            btnSelectHdmi.text = "ช่อง HDMI: ใช้โหมดลอยทับ"
         }
     }
 
@@ -127,7 +127,7 @@ class TvMainActivity : AppCompatActivity() {
         selectedHdmiIndex = index
         prefs.edit().putString("hdmi_input_id", info.id).apply()
         val label = info.loadLabel(this)?.toString()?.takeIf { it.isNotBlank() } ?: "HDMI ${index + 1}"
-        btnSelectHdmi.text = "📺 $label"
+        btnSelectHdmi.text = label
         try {
             val uri = TvContract.buildChannelUriForPassthroughInput(info.id)
             tvHdmiView.visibility = View.VISIBLE
@@ -146,7 +146,7 @@ class TvMainActivity : AppCompatActivity() {
             if (hdmiInputs.isEmpty()) {
                 Toast.makeText(
                     this,
-                    "ไม่พบพอร์ต HDMI ในระบบ (เช่น Android TV Box) — กด '✨ ลอยทับ HDMI' แล้วสลับช่องรีโมตได้เลย",
+                    "ไม่พบพอร์ต HDMI ในระบบ (เช่น Android TV Box) — กด 'ลอยทับ HDMI' แล้วสลับช่องรีโมตได้เลย",
                     Toast.LENGTH_LONG
                 ).show()
                 return@setOnClickListener
@@ -191,7 +191,7 @@ class TvMainActivity : AppCompatActivity() {
             }
             if (TvAppUpdater.isRemoteVersionNewer(info.tagName, BuildConfig.VERSION_NAME)) {
                 AlertDialog.Builder(this@TvMainActivity)
-                    .setTitle("พบอัปเดต PS Translator TV (${info.tagName})")
+                    .setTitle("พบอัปเดต SUMSUB TV (${info.tagName})")
                     .setMessage("เวอร์ชันปัจจุบัน: v${BuildConfig.VERSION_NAME}\nเวอร์ชันใหม่: ${info.tagName}\n\nต้องการดาวน์โหลดและติดตั้งอัปเดตบนทีวีทันทีหรือไม่?")
                     .setPositiveButton("อัปเดตทันที") { _, _ ->
                         startTvApkUpdate(info.apkUrl)
@@ -235,12 +235,12 @@ class TvMainActivity : AppCompatActivity() {
 
         val phone = connectedPhone
         if (phone == null) {
-            Toast.makeText(this, "กรุณารอเชื่อมต่อกับมือถือ PS Translator ก่อนครับ", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "กรุณารอเชื่อมต่อกับมือถือ SUMSUB ก่อนครับ", Toast.LENGTH_SHORT).show()
             return
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "กรุณาอนุญาต 'แสดงทับแอปอื่น' ให้ PS Translator TV ก่อนครับ", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "กรุณาอนุญาต 'แสดงทับแอปอื่น' ให้ SUMSUB TV ก่อนครับ", Toast.LENGTH_LONG).show()
             try {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -267,7 +267,7 @@ class TvMainActivity : AppCompatActivity() {
     }
 
     private fun updateFloatingButtonUI(running: Boolean = TvOverlayService.isRunning) {
-        btnFloatingOverlay.text = if (running) "✨ ลอยทับ HDMI: เปิดอยู่" else "✨ ลอยทับ HDMI: ปิด"
+        btnFloatingOverlay.text = if (running) "ลอยทับ HDMI: เปิดอยู่" else "ลอยทับ HDMI: ปิด"
     }
 
     private fun showManualIpDialog() {
@@ -289,7 +289,7 @@ class TvMainActivity : AppCompatActivity() {
                         if (hit != null) {
                             onPhoneConnected(hit)
                         } else {
-                            tvStatusText.text = "เชื่อมต่อ $ip ไม่สำเร็จ (ตรวจสอบว่าเปิดแอป PS Translator บนมือถืออยู่)"
+                            tvStatusText.text = "เชื่อมต่อ $ip ไม่สำเร็จ (ตรวจสอบว่าเปิดแอป SUMSUB บนมือถืออยู่)"
                         }
                     }
                 }
@@ -304,7 +304,7 @@ class TvMainActivity : AppCompatActivity() {
             while (isActive && connectedPhone == null) {
                 val savedIp = prefs.getString("phone_ip", null)
                 val myIp = TvPhoneDiscovery.getLocalIpv4Address() ?: "Wi-Fi"
-                tvStatusText.text = "กำลังค้นหามือถือ PS Translator ในวงแลน ($myIp)..."
+                tvStatusText.text = "กำลังค้นหามือถือ SUMSUB ในวงแลน ($myIp)..."
                 val hit = TvPhoneDiscovery.discoverOnLocalSubnet(savedIp)
                 if (hit != null) {
                     onPhoneConnected(hit)

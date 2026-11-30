@@ -1,7 +1,7 @@
 // Made by tools/import-strings.js from the Android TV app's strings.xml: don't edit by hand.
 var STRINGS = {
  "en": {
-  "enter_code": "Enter this code in PS Translator on your PC or phone",
+  "enter_code": "Enter this code in SUMSUB on your PC or phone",
   "where_on_pc": "On the PC or phone: Show on › Connect a TV",
   "this_tv": "This TV: %1$s",
   "connected_to": "Connected to %1$s",
@@ -15,7 +15,7 @@ var STRINGS = {
   "no_hdmi": "No HDMI input is connected"
  },
  "ar": {
-  "enter_code": "أدخل هذا الرمز في PS Translator على الكمبيوتر أو الهاتف",
+  "enter_code": "أدخل هذا الرمز في SUMSUB على الكمبيوتر أو الهاتف",
   "where_on_pc": "على الكمبيوتر أو الهاتف: العرض على › ربط تلفاز",
   "this_tv": "هذا التلفاز: %1$s",
   "connected_to": "متصل بـ %1$s",
@@ -29,7 +29,7 @@ var STRINGS = {
   "no_hdmi": "لا يوجد مدخل HDMI متصل"
  },
  "es-419": {
-  "enter_code": "Escribe este código en PS Translator en tu PC o celular",
+  "enter_code": "Escribe este código en SUMSUB en tu PC o celular",
   "where_on_pc": "En la PC o el celular: Mostrar en › Conectar una TV",
   "this_tv": "Esta TV: %1$s",
   "connected_to": "Conectado a %1$s",
@@ -43,7 +43,7 @@ var STRINGS = {
   "no_hdmi": "No hay ninguna entrada HDMI conectada"
  },
  "zh-Hans": {
-  "enter_code": "在电脑或手机上的 PS Translator 中输入此代码",
+  "enter_code": "在电脑或手机上的 SUMSUB 中输入此代码",
   "where_on_pc": "在电脑或手机上: 显示位置 › 连接电视",
   "this_tv": "这台电视：%1$s",
   "connected_to": "已连接到 %1$s",
@@ -57,7 +57,7 @@ var STRINGS = {
   "no_hdmi": "没有已连接的 HDMI 输入源"
  },
  "zh-Hant": {
-  "enter_code": "在電腦或手機上的 PS Translator 中輸入此代碼",
+  "enter_code": "在電腦或手機上的 SUMSUB 中輸入此代碼",
   "where_on_pc": "在電腦或手機上: 顯示位置 › 連線電視",
   "this_tv": "這台電視：%1$s",
   "connected_to": "已連線到 %1$s",
@@ -71,7 +71,7 @@ var STRINGS = {
   "no_hdmi": "沒有已連接的 HDMI 輸入來源"
  },
  "bn": {
-  "enter_code": "আপনার পিসি বা ফোনে PS Translator-এ এই কোডটি লিখুন",
+  "enter_code": "আপনার পিসি বা ফোনে SUMSUB-এ এই কোডটি লিখুন",
   "where_on_pc": "পিসি বা ফোনে: যেখানে দেখাবে › একটি টিভি সংযুক্ত করুন",
   "this_tv": "এই টিভি: %1$s",
   "connected_to": "%1$s-এর সাথে সংযুক্ত",
@@ -85,7 +85,7 @@ var STRINGS = {
   "no_hdmi": "কোনো HDMI ইনপুট সংযুক্ত নেই"
  },
  "cs": {
-  "enter_code": "Zadejte tento kód ve PS Translator na počítači nebo telefonu",
+  "enter_code": "Zadejte tento kód ve SUMSUB na počítači nebo telefonu",
   "where_on_pc": "V počítači nebo telefonu: Zobrazit na › Připojit televizi",
   "this_tv": "Tato televize: %1$s",
   "connected_to": "Připojeno k %1$s",
@@ -99,7 +99,7 @@ var STRINGS = {
   "no_hdmi": "Není připojen žádný vstup HDMI"
  },
  "de": {
-  "enter_code": "Gib diesen Code in PS Translator auf deinem PC oder Handy ein",
+  "enter_code": "Gib diesen Code in SUMSUB auf deinem PC oder Handy ein",
   "where_on_pc": "Auf dem PC oder Handy: Anzeigen auf › Fernseher verbinden",
   "this_tv": "Dieser Fernseher: %1$s",
   "connected_to": "Verbunden mit %1$s",
@@ -113,7 +113,7 @@ var STRINGS = {
   "no_hdmi": "Kein HDMI-Eingang angeschlossen"
  },
  "el": {
-  "enter_code": "Πληκτρολογήστε αυτόν τον κωδικό στο PS Translator στον υπολογιστή ή στο κινητό σας",
+  "enter_code": "Πληκτρολογήστε αυτόν τον κωδικό στο SUMSUB στον υπολογιστή ή στο κινητό σας",
   "where_on_pc": "Στον υπολογιστή ή στο κινητό: Προβολή σε › Σύνδεση τηλεόρασης",
   "this_tv": "Αυτή η τηλεόραση: %1$s",
   "connected_to": "Συνδέθηκε με %1$s",
@@ -127,7 +127,7 @@ var STRINGS = {
   "no_hdmi": "Δεν υπάρχει συνδεδεμένη είσοδος HDMI"
  },
  "es": {
-  "enter_code": "Introduce este código en PS Translator en tu PC o móvil",
+  "enter_code": "Introduce este código en SUMSUB en tu PC o móvil",
   "where_on_pc": "En el PC o el móvil: Mostrar en › Conectar una tele",
   "this_tv": "Esta tele: %1$s",
   "connected_to": "Conectado a %1$s",
@@ -141,7 +141,7 @@ var STRINGS = {
   "no_hdmi": "No hay ninguna entrada HDMI conectada"
  },
  "es-MX": {
-  "enter_code": "Escribe este código en PS Translator en tu PC o celular",
+  "enter_code": "Escribe este código en SUMSUB en tu PC o celular",
   "where_on_pc": "En la PC o el celular: Mostrar en › Conectar una TV",
   "this_tv": "Esta TV: %1$s",
   "connected_to": "Conectado a %1$s",
@@ -155,7 +155,7 @@ var STRINGS = {
   "no_hdmi": "No hay ninguna entrada HDMI conectada"
  },
  "fa": {
-  "enter_code": "این کد را در PS Translator روی رایانه یا گوشی وارد کنید",
+  "enter_code": "این کد را در SUMSUB روی رایانه یا گوشی وارد کنید",
   "where_on_pc": "روی رایانه یا گوشی: نمایش روی › اتصال یک تلویزیون",
   "this_tv": "این تلویزیون: %1$s",
   "connected_to": "متصل به %1$s",
@@ -169,7 +169,7 @@ var STRINGS = {
   "no_hdmi": "هیچ ورودی HDMI وصل نیست"
  },
  "fil": {
-  "enter_code": "Ilagay ang code na ito sa PS Translator sa iyong PC o phone",
+  "enter_code": "Ilagay ang code na ito sa SUMSUB sa iyong PC o phone",
   "where_on_pc": "Sa PC o phone: Ipakita sa › Magkonekta ng TV",
   "this_tv": "Ang TV na ito: %1$s",
   "connected_to": "Nakakonekta sa %1$s",
@@ -183,7 +183,7 @@ var STRINGS = {
   "no_hdmi": "Walang nakakonektang HDMI input"
  },
  "fr": {
-  "enter_code": "Saisissez ce code dans PS Translator sur votre PC ou téléphone",
+  "enter_code": "Saisissez ce code dans SUMSUB sur votre PC ou téléphone",
   "where_on_pc": "Sur le PC ou le téléphone: Afficher sur › Connecter une TV",
   "this_tv": "Cette TV : %1$s",
   "connected_to": "Connecté à %1$s",
@@ -197,7 +197,7 @@ var STRINGS = {
   "no_hdmi": "Aucune entrée HDMI n’est branchée"
  },
  "hi": {
-  "enter_code": "अपने पीसी या फ़ोन पर PS Translator में यह कोड डालें",
+  "enter_code": "अपने पीसी या फ़ोन पर SUMSUB में यह कोड डालें",
   "where_on_pc": "पीसी या फ़ोन पर: यहाँ दिखाएँ › टीवी जोड़ें",
   "this_tv": "यह टीवी: %1$s",
   "connected_to": "%1$s से जुड़ा है",
@@ -211,7 +211,7 @@ var STRINGS = {
   "no_hdmi": "कोई HDMI इनपुट जुड़ा नहीं है"
  },
  "id": {
-  "enter_code": "Masukkan kode ini di PS Translator di PC atau ponsel Anda",
+  "enter_code": "Masukkan kode ini di SUMSUB di PC atau ponsel Anda",
   "where_on_pc": "Di PC atau ponsel: Tampilkan di › Hubungkan TV",
   "this_tv": "TV ini: %1$s",
   "connected_to": "Terhubung ke %1$s",
@@ -225,7 +225,7 @@ var STRINGS = {
   "no_hdmi": "Tidak ada input HDMI yang tersambung"
  },
  "it": {
-  "enter_code": "Inserisci questo codice in PS Translator sul PC o sul telefono",
+  "enter_code": "Inserisci questo codice in SUMSUB sul PC o sul telefono",
   "where_on_pc": "Sul PC o sul telefono: Mostra su › Collega una TV",
   "this_tv": "Questa TV: %1$s",
   "connected_to": "Collegato a %1$s",
@@ -239,7 +239,7 @@ var STRINGS = {
   "no_hdmi": "Nessun ingresso HDMI collegato"
  },
  "ja": {
-  "enter_code": "PC またはスマートフォンの PS Translator にこのコードを入力してください",
+  "enter_code": "PC またはスマートフォンの SUMSUB にこのコードを入力してください",
   "where_on_pc": "PC またはスマートフォンで: 表示先 › テレビを接続",
   "this_tv": "このテレビ: %1$s",
   "connected_to": "%1$s に接続しました",
@@ -253,7 +253,7 @@ var STRINGS = {
   "no_hdmi": "接続された HDMI 入力がありません"
  },
  "ko": {
-  "enter_code": "PC 또는 휴대폰의 PS Translator에 이 코드를 입력하세요",
+  "enter_code": "PC 또는 휴대폰의 SUMSUB에 이 코드를 입력하세요",
   "where_on_pc": "PC 또는 휴대폰에서: 표시 위치 › TV 연결",
   "this_tv": "이 TV: %1$s",
   "connected_to": "%1$s에 연결됨",
@@ -267,7 +267,7 @@ var STRINGS = {
   "no_hdmi": "연결된 HDMI 입력이 없습니다"
  },
  "mr": {
-  "enter_code": "तुमच्या पीसी किंवा फोनवरील PS Translator मध्ये हा कोड टाका",
+  "enter_code": "तुमच्या पीसी किंवा फोनवरील SUMSUB मध्ये हा कोड टाका",
   "where_on_pc": "पीसी किंवा फोनवर: इथे दाखवा › टीव्ही जोडा",
   "this_tv": "हा टीव्ही: %1$s",
   "connected_to": "%1$s शी जोडले",
@@ -281,7 +281,7 @@ var STRINGS = {
   "no_hdmi": "कोणतेही HDMI इनपुट जोडलेले नाही"
  },
  "ms": {
-  "enter_code": "Masukkan kod ini dalam PS Translator pada PC atau telefon anda",
+  "enter_code": "Masukkan kod ini dalam SUMSUB pada PC atau telefon anda",
   "where_on_pc": "Pada PC atau telefon: Papar pada › Sambungkan TV",
   "this_tv": "TV ini: %1$s",
   "connected_to": "Disambungkan ke %1$s",
@@ -295,7 +295,7 @@ var STRINGS = {
   "no_hdmi": "Tiada input HDMI disambungkan"
  },
  "nl": {
-  "enter_code": "Voer deze code in bij PS Translator op je pc of telefoon",
+  "enter_code": "Voer deze code in bij SUMSUB op je pc of telefoon",
   "where_on_pc": "Op de pc of telefoon: Tonen op › Tv koppelen",
   "this_tv": "Deze tv: %1$s",
   "connected_to": "Gekoppeld aan %1$s",
@@ -309,7 +309,7 @@ var STRINGS = {
   "no_hdmi": "Geen HDMI-ingang aangesloten"
  },
  "pl": {
-  "enter_code": "Wpisz ten kod w PS Translator na komputerze lub telefonie",
+  "enter_code": "Wpisz ten kod w SUMSUB na komputerze lub telefonie",
   "where_on_pc": "Na komputerze lub telefonie: Pokaż na › Połącz telewizor",
   "this_tv": "Ten telewizor: %1$s",
   "connected_to": "Połączono z %1$s",
@@ -323,7 +323,7 @@ var STRINGS = {
   "no_hdmi": "Brak podłączonego wejścia HDMI"
  },
  "pt": {
-  "enter_code": "Digite este código no PS Translator no seu PC ou celular",
+  "enter_code": "Digite este código no SUMSUB no seu PC ou celular",
   "where_on_pc": "No PC ou celular: Mostrar em › Conectar uma TV",
   "this_tv": "Esta TV: %1$s",
   "connected_to": "Conectado a %1$s",
@@ -337,7 +337,7 @@ var STRINGS = {
   "no_hdmi": "Nenhuma entrada HDMI ligada"
  },
  "pt-BR": {
-  "enter_code": "Digite este código no PS Translator no seu PC ou celular",
+  "enter_code": "Digite este código no SUMSUB no seu PC ou celular",
   "where_on_pc": "No PC ou celular: Mostrar em › Conectar uma TV",
   "this_tv": "Esta TV: %1$s",
   "connected_to": "Conectado a %1$s",
@@ -351,7 +351,7 @@ var STRINGS = {
   "no_hdmi": "Nenhuma entrada HDMI conectada"
  },
  "ro": {
-  "enter_code": "Introdu acest cod în PS Translator pe PC sau telefon",
+  "enter_code": "Introdu acest cod în SUMSUB pe PC sau telefon",
   "where_on_pc": "Pe PC sau telefon: Afișare pe › Conectează un televizor",
   "this_tv": "Acest televizor: %1$s",
   "connected_to": "Conectat la %1$s",
@@ -365,7 +365,7 @@ var STRINGS = {
   "no_hdmi": "Nicio intrare HDMI conectată"
  },
  "ru": {
-  "enter_code": "Введите этот код в PS Translator на ПК или телефоне",
+  "enter_code": "Введите этот код в SUMSUB на ПК или телефоне",
   "where_on_pc": "На ПК или телефоне: Показ на › Подключить телевизор",
   "this_tv": "Этот телевизор: %1$s",
   "connected_to": "Подключено к %1$s",
@@ -379,7 +379,7 @@ var STRINGS = {
   "no_hdmi": "Нет подключённых входов HDMI"
  },
  "sw": {
-  "enter_code": "Weka msimbo huu katika PS Translator kwenye kompyuta au simu yako",
+  "enter_code": "Weka msimbo huu katika SUMSUB kwenye kompyuta au simu yako",
   "where_on_pc": "Kwenye kompyuta au simu: Onyesha kwenye › Unganisha TV",
   "this_tv": "TV hii: %1$s",
   "connected_to": "Imeunganishwa na %1$s",
@@ -393,7 +393,7 @@ var STRINGS = {
   "no_hdmi": "Hakuna ingizo la HDMI lililounganishwa"
  },
  "ta": {
-  "enter_code": "உங்கள் கணினி அல்லது ஃபோனில் PS Translator-இல் இந்தக் குறியீட்டை உள்ளிடவும்",
+  "enter_code": "உங்கள் கணினி அல்லது ஃபோனில் SUMSUB-இல் இந்தக் குறியீட்டை உள்ளிடவும்",
   "where_on_pc": "கணினி அல்லது ஃபோனில்: காட்டும் இடம் › டிவியை இணை",
   "this_tv": "இந்த டிவி: %1$s",
   "connected_to": "%1$s உடன் இணைந்தது",
@@ -407,7 +407,7 @@ var STRINGS = {
   "no_hdmi": "HDMI உள்ளீடு எதுவும் இணைக்கப்படவில்லை"
  },
  "te": {
-  "enter_code": "మీ PC లేదా ఫోన్‌లో PS Translatorలో ఈ కోడ్‌ను నమోదు చేయండి",
+  "enter_code": "మీ PC లేదా ఫోన్‌లో SUMSUBలో ఈ కోడ్‌ను నమోదు చేయండి",
   "where_on_pc": "PC లేదా ఫోన్‌లో: చూపే చోటు › టీవీని కనెక్ట్ చేయండి",
   "this_tv": "ఈ టీవీ: %1$s",
   "connected_to": "%1$sకి కనెక్ట్ అయింది",
@@ -421,8 +421,8 @@ var STRINGS = {
   "no_hdmi": "HDMI ఇన్‌పుట్ ఏదీ కనెక్ట్ కాలేదు"
  },
  "th": {
-  "enter_code": "กำลังค้นหาแอป PS Translator บนมือถือในวง Wi-Fi เดียวกันอัตโนมัติ",
-  "where_on_pc": "เปิดแอป PS Translator บนมือถือ แล้วเข้าหน้าสตรีมเกม PS5 (เชื่อมต่ออัตโนมัติโดยไม่ต้องใส่รหัส)",
+  "enter_code": "กำลังค้นหาแอป SUMSUB บนมือถือในวง Wi-Fi เดียวกันอัตโนมัติ",
+  "where_on_pc": "เปิดแอป SUMSUB บนมือถือ แล้วเข้าหน้าสตรีมเกม PS5 (เชื่อมต่ออัตโนมัติโดยไม่ต้องใส่รหัส)",
   "this_tv": "ทีวีเครื่องนี้: %1$s",
   "connected_to": "เชื่อมต่อกับ %1$s แล้ว (พร้อมแสดงซับไทย)",
   "looking_for": "กำลังรอสัญญาณจาก %1$s…",
@@ -431,11 +431,11 @@ var STRINGS = {
   "language": "ภาษาของแอปทีวี",
   "language_tv": "ภาษาไทย (ค่าเริ่มต้น)",
   "input": "ช่องสัญญาณ: %1$s",
-  "menu_hint": "กดปุ่ม OK บนรีโมทเพื่อเปิดเมนู PS Translator",
+  "menu_hint": "กดปุ่ม OK บนรีโมทเพื่อเปิดเมนู SUMSUB",
   "no_hdmi": "ไม่พบสาย HDMI ที่เชื่อมต่อ"
  },
  "tl": {
-  "enter_code": "Ilagay ang code na ito sa PS Translator sa iyong PC o phone",
+  "enter_code": "Ilagay ang code na ito sa SUMSUB sa iyong PC o phone",
   "where_on_pc": "Sa PC o phone: Ipakita sa › Magkonekta ng TV",
   "this_tv": "Ang TV na ito: %1$s",
   "connected_to": "Nakakonekta sa %1$s",
@@ -449,7 +449,7 @@ var STRINGS = {
   "no_hdmi": "Walang nakakonektang HDMI input"
  },
  "tr": {
-  "enter_code": "Bu kodu bilgisayarınızdaki veya telefonunuzdaki PS Translator'a girin",
+  "enter_code": "Bu kodu bilgisayarınızdaki veya telefonunuzdaki SUMSUB'a girin",
   "where_on_pc": "Bilgisayarda veya telefonda: Şurada göster › Televizyon bağla",
   "this_tv": "Bu televizyon: %1$s",
   "connected_to": "%1$s cihazına bağlandı",
@@ -463,7 +463,7 @@ var STRINGS = {
   "no_hdmi": "Bağlı HDMI girişi yok"
  },
  "uk": {
-  "enter_code": "Введіть цей код у PS Translator на ПК або телефоні",
+  "enter_code": "Введіть цей код у SUMSUB на ПК або телефоні",
   "where_on_pc": "На ПК або телефоні: Показ на › Підключити телевізор",
   "this_tv": "Цей телевізор: %1$s",
   "connected_to": "Підключено до %1$s",
@@ -477,7 +477,7 @@ var STRINGS = {
   "no_hdmi": "Немає підключених входів HDMI"
  },
  "ur": {
-  "enter_code": "اپنے پی سی یا فون پر PS Translator میں یہ کوڈ درج کریں",
+  "enter_code": "اپنے پی سی یا فون پر SUMSUB میں یہ کوڈ درج کریں",
   "where_on_pc": "پی سی یا فون پر: یہاں دکھائیں › ٹی وی جوڑیں",
   "this_tv": "یہ ٹی وی: %1$s",
   "connected_to": "%1$s سے جڑا ہے",
@@ -491,7 +491,7 @@ var STRINGS = {
   "no_hdmi": "کوئی HDMI ان پٹ منسلک نہیں"
  },
  "vi": {
-  "enter_code": "Nhập mã này trong PS Translator trên PC hoặc điện thoại",
+  "enter_code": "Nhập mã này trong SUMSUB trên PC hoặc điện thoại",
   "where_on_pc": "Trên PC hoặc điện thoại: Hiển thị trên › Kết nối TV",
   "this_tv": "TV này: %1$s",
   "connected_to": "Đã kết nối với %1$s",
@@ -505,7 +505,7 @@ var STRINGS = {
   "no_hdmi": "Không có đầu vào HDMI nào được kết nối"
  },
  "zh-CN": {
-  "enter_code": "在电脑或手机上的 PS Translator 中输入此代码",
+  "enter_code": "在电脑或手机上的 SUMSUB 中输入此代码",
   "where_on_pc": "在电脑或手机上: 显示位置 › 连接电视",
   "this_tv": "这台电视：%1$s",
   "connected_to": "已连接到 %1$s",
@@ -519,7 +519,7 @@ var STRINGS = {
   "no_hdmi": "没有已连接的 HDMI 输入源"
  },
  "zh-HK": {
-  "enter_code": "在電腦或手機上的 PS Translator 中輸入此代碼",
+  "enter_code": "在電腦或手機上的 SUMSUB 中輸入此代碼",
   "where_on_pc": "在電腦或手機上: 顯示位置 › 連線電視",
   "this_tv": "這台電視：%1$s",
   "connected_to": "已連線到 %1$s",
@@ -533,7 +533,7 @@ var STRINGS = {
   "no_hdmi": "沒有已連接的 HDMI 輸入來源"
  },
  "zh-TW": {
-  "enter_code": "在電腦或手機上的 PS Translator 中輸入此代碼",
+  "enter_code": "在電腦或手機上的 SUMSUB 中輸入此代碼",
   "where_on_pc": "在電腦或手機上: 顯示位置 › 連線電視",
   "this_tv": "這台電視：%1$s",
   "connected_to": "已連線到 %1$s",

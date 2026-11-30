@@ -90,19 +90,19 @@ object WirelessAdbTvInstaller {
                     return@withContext Result.failure(IllegalStateException("ทีวีไม่อนุญาตการเชื่อมต่อ ADB"))
                 }
 
-                onProgress("2/3 เชื่อมต่อสำเร็จ! กำลังส่งไฟล์ TIBANSUB-Android-TV.apk (${apkBytes.size / 1024} KB) เข้าทีวี...")
+                onProgress("2/3 เชื่อมต่อสำเร็จ! กำลังส่งไฟล์ SUMSUB-Android-TV.apk (${apkBytes.size / 1024} KB) เข้าทีวี...")
                 val remoteApk = "/data/local/tmp/tibansub_tv.apk"
                 pushBytesOverSync(din, dout, 1, apkBytes, remoteApk)
 
-                onProgress("3/3 กำลังติดตั้งแอป TIBANSUB TV ลงระบบทีวีอัตโนมัติ...")
+                onProgress("3/3 กำลังติดตั้งแอป SUMSUB TV ลงระบบทีวีอัตโนมัติ...")
                 val out = runShellCommand(din, dout, 2, "pm install -r -g $remoteApk && rm -f $remoteApk")
 
                 if (out.contains("Success", ignoreCase = true)) {
-                    // Optionally auto-launch TIBANSUB TV right on the TV screen!
+                    // Optionally auto-launch SUMSUB TV right on the TV screen!
                     try {
                         runShellCommand(din, dout, 3, "monkey -p com.tibansub.tv -c android.intent.category.LEANBACK_LAUNCHER 1")
                     } catch (_: Exception) {}
-                    Result.success("ติดตั้งและเปิดแอป TIBANSUB TV บนทีวีเรียบร้อยแล้ว!")
+                    Result.success("ติดตั้งและเปิดแอป SUMSUB TV บนทีวีเรียบร้อยแล้ว!")
                 } else {
                     Result.failure(IllegalStateException("ผลลัพธ์จากทีวี: $out"))
                 }

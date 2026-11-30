@@ -385,10 +385,32 @@ fun PreSettingsScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "เวลาแสดงซับหลักบนจอ: ${if (snapshot.subHoldSeconds <= 0) "ค้างตลอด (จนกว่ามีประโยคใหม่)" else "${snapshot.subHoldSeconds} วินาที"}",
+                fontFamily = TibanPromptFontFamily,
+                fontSize = 13.sp,
+                color = TibanColors.TextSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                val holdOptions = listOf(3, 5, 8, 10, 12, 15, 20, 0)
+                holdOptions.forEach { sec ->
+                    LiquidGlassSelectablePill(
+                        label = if (sec == 0) "ค้างตลอด" else "$sec วิ",
+                        selected = snapshot.subHoldSeconds == sec,
+                        onClick = { onUpdate(snapshot.copy(subHoldSeconds = sec)) }
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
             LiquidGlassToggleRow(
                 title = "ส่งซับลอยขึ้นทีวีอัตโนมัติ (พอร์ต 8791)",
-                subtitle = "เชื่อมกับแอป TIBANSUB TV บนทีวี Samsung และ Android TV ทันที",
+                subtitle = "เชื่อมกับแอป SUMSUB TV บนทีวี Samsung และ Android TV ทันที",
                 checked = snapshot.tvCastOverlayEnabled,
                 onCheckedChange = { onUpdate(snapshot.copy(tvCastOverlayEnabled = it)) }
             )
@@ -440,7 +462,7 @@ fun PreSettingsScreen(
                         color = Color.White
                     )
                     Text(
-                        text = "TIBANSUB เวอร์ชันปัจจุบัน: v$appVersionName",
+                        text = "SUMSUB เวอร์ชันปัจจุบัน: v$appVersionName",
                         fontFamily = TibanPromptFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.5.sp,

@@ -20,7 +20,7 @@
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher"
-        android:label="TIBANSUB TV"
+        android:label="SUMSUB TV"
         android:supportsRtl="true"
         android:theme="@style/TvAppTheme"
         android:usesCleartextTraffic="true">

@@ -68,7 +68,7 @@ fun TibanHomeScreen(
         // Brand Header: Prominent User-Approved Retro-Neon Gamepad App Icon
         Image(
             painter = painterResource(id = R.drawable.tibansub_logo_badge),
-            contentDescription = "TIBANSUB",
+            contentDescription = "SUMSUB",
             modifier = Modifier
                 .padding(top = 2.dp)
                 .size(78.dp)

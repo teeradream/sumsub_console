@@ -17,13 +17,13 @@ import java.net.URL
  * Provides:
  * 1. Over-The-Air (OTA) Cloud Database Sync: pulls the latest preload_gta6_cache.tsv directly from GitHub
  *    into TranslationCacheDb in-place without needing to download or install any new APK.
- * 2. In-App 1-Click APK Auto-Updater: checks GitHub Releases for newer versions, downloads TIBANSUB.apk
+ * 2. In-App 1-Click APK Auto-Updater: checks GitHub Releases for newer versions, downloads SUMSUB.apk
  *    with live progress, and launches the Android Package Installer via FileProvider.
  */
 object AppUpdater {
-	private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/teeradream/tibansub-/releases/latest"
-	private const val DIRECT_APK_DOWNLOAD_URL = "https://github.com/teeradream/tibansub-/releases/latest/download/TIBANSUB.apk"
-	private const val CLOUD_TSV_URL = "https://raw.githubusercontent.com/teeradream/tibansub-/main/app/src/main/assets/preload_gta6_cache.tsv"
+	private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/teeradream/tibansub_console/releases/latest"
+	private const val DIRECT_APK_DOWNLOAD_URL = "https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB.apk"
+	private const val CLOUD_TSV_URL = "https://raw.githubusercontent.com/teeradream/tibansub_console/main/app/src/main/assets/preload_gta6_cache.tsv"
 
 	data class ReleaseInfo(
 		val tagName: String,
@@ -48,7 +48,7 @@ object AppUpdater {
 		try {
 			val conn = (URL(GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
 				requestMethod = "GET"
-				setRequestProperty("User-Agent", "TIBANSUB-Android")
+				setRequestProperty("User-Agent", "SUMSUB-Android")
 				setRequestProperty("Accept", "application/vnd.github+json")
 				connectTimeout = 6000
 				readTimeout = 6000
@@ -73,7 +73,7 @@ object AppUpdater {
 					val aName = a.optString("name", "")
 					val url = a.optString("browser_download_url", "")
 					if (url.isEmpty() || !aName.endsWith(".apk", ignoreCase = true)) continue
-					if (aName.equals("TIBANSUB.apk", ignoreCase = true)) {
+					if (aName.equals("SUMSUB.apk", ignoreCase = true)) {
 						apkUrl = url
 						break
 					}
@@ -100,7 +100,7 @@ object AppUpdater {
 		try {
 			val conn = (URL("$CLOUD_TSV_URL?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
 				requestMethod = "GET"
-				setRequestProperty("User-Agent", "TIBANSUB-Android")
+				setRequestProperty("User-Agent", "SUMSUB-Android")
 				connectTimeout = 8000
 				readTimeout = 15000
 			}
@@ -131,12 +131,12 @@ object AppUpdater {
 		try {
 			val updateDir = File(activity.cacheDir, "app_updates")
 			if (!updateDir.exists()) updateDir.mkdirs()
-			val apkFile = File(updateDir, "TIBANSUB-Update.apk")
+			val apkFile = File(updateDir, "SUMSUB-Update.apk")
 			if (apkFile.exists()) apkFile.delete()
 
 			val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
 				instanceFollowRedirects = true
-				setRequestProperty("User-Agent", "TIBANSUB-Android")
+				setRequestProperty("User-Agent", "SUMSUB-Android")
 				connectTimeout = 10000
 				readTimeout = 30000
 			}

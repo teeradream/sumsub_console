@@ -156,7 +156,7 @@ class EmbeddedTvPackageServer(private val context: Context) {
                         val bytes = context.assets.open(ASSET_ANDROID_TV_APK).use { it.readBytes() }
                         val header = "HTTP/1.1 200 OK\r\n" +
                             "Content-Type: application/vnd.android.package-archive\r\n" +
-                            "Content-Disposition: attachment; filename=\"TIBANSUB-Android-TV.apk\"\r\n" +
+                            "Content-Disposition: attachment; filename=\"SUMSUB-Android-TV.apk\"\r\n" +
                             "Content-Length: ${bytes.size}\r\n" +
                             "Connection: close\r\n\r\n"
                         out.write(header.toByteArray(Charsets.UTF_8))
@@ -167,7 +167,7 @@ class EmbeddedTvPackageServer(private val context: Context) {
                         val bytes = context.assets.open(ASSET_SAMSUNG_TV_WGT).use { it.readBytes() }
                         val header = "HTTP/1.1 200 OK\r\n" +
                             "Content-Type: application/octet-stream\r\n" +
-                            "Content-Disposition: attachment; filename=\"TIBANSUB-Samsung-TV.wgt\"\r\n" +
+                            "Content-Disposition: attachment; filename=\"SUMSUB-Samsung-TV.wgt\"\r\n" +
                             "Content-Length: ${bytes.size}\r\n" +
                             "Connection: close\r\n\r\n"
                         out.write(header.toByteArray(Charsets.UTF_8))
@@ -177,10 +177,10 @@ class EmbeddedTvPackageServer(private val context: Context) {
                     else -> {
                         val html = """
                             <!DOCTYPE html><html><head><meta charset="utf-8"/>
-                            <title>TIBANSUB TV Installer</title>
+                            <title>SUMSUB TV Installer</title>
                             <style>body{background:#181238;color:#fff;font-family:sans-serif;text-align:center;padding:40px;}
                             a{display:inline-block;margin:16px;padding:18px 34px;border-radius:99px;background:#fff;color:#181238;font-weight:bold;text-decoration:none;font-size:20px;}</style>
-                            </head><body><h1>TIBANSUB TV Companion</h1>
+                            </head><body><h1>SUMSUB TV Companion</h1>
                             <p>แตะปุ่มด้านล่างด้วยรีโมตทีวีเพื่อดาวน์โหลดและติดตั้งทันที</p>
                             <a href="/tv.apk">ดาวน์โหลดสำหรับ Android TV / Google TV (.APK)</a>
                             </body></html>

@@ -315,7 +315,7 @@
                 android:textSize="32sp"
                 android:textStyle="bold"
                 android:gravity="center"
-                android:text="PS Translator\n(รอรับข้อความซับไตเติ้ลจากเกม...)"/>
+                android:text="SUMSUB\n(รอรับข้อความซับไตเติ้ลจากเกม...)"/>
 
             <TextView
                 android:id="@+id/pureFullscreenText1"
@@ -979,7 +979,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="ตั้งค่า PS Translator"
+                        android:text="ตั้งค่า SUMSUB"
                         android:textColor="#FF5AA5"
                         android:textSize="17sp"
                         android:textStyle="bold"/>
@@ -1100,7 +1100,7 @@
                         android:id="@+id/tvSamsungCastStatus"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="ทีวี Samsung: พร้อมเชื่อมต่อใน Wi-Fi บ้าน (เปิดแอป PS Translator TV บนทีวีได้เลย)"
+                        android:text="ทีวี Samsung: พร้อมเชื่อมต่อใน Wi-Fi บ้าน (เปิดแอป SUMSUB TV บนทีวีได้เลย)"
                         android:textColor="#D7B8F3"
                         android:textSize="11sp"
                         android:layout_marginBottom="6dp"/>
@@ -2203,6 +2203,136 @@
                                 app:backgroundTint="@color/toggle_btn_bg_tint"
                                 app:strokeColor="@color/toggle_btn_stroke_color"/>
                         </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                        <!-- Main Subtitle Display Duration (Seconds, 0 = Always On until next line/disconnect) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:layout_marginTop="10dp"
+                            android:layout_marginBottom="4dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="เวลาแสดงซับหลัก (วินาที):"
+                                android:textColor="#FF9A4A"
+                                android:textSize="12sp"/>
+
+                            <TextView
+                                android:id="@+id/tvCurrentSubHoldDuration"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="10 วินาที"
+                                android:textColor="#3EF0D8"
+                                android:textStyle="bold"
+                                android:textSize="12sp"/>
+                        </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/subHoldPresetToggleGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:singleSelection="true"
+                            android:layout_marginBottom="4dp">
+
+                            <com.google.android.material.button.MaterialButton
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:id="@+id/btnSubHold3"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="3 วิ"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/toggle_btn_text_color"
+                                app:backgroundTint="@color/toggle_btn_bg_tint"
+                                app:strokeColor="@color/toggle_btn_stroke_color"/>
+
+                            <com.google.android.material.button.MaterialButton
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:id="@+id/btnSubHold5"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="5 วิ"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/toggle_btn_text_color"
+                                app:backgroundTint="@color/toggle_btn_bg_tint"
+                                app:strokeColor="@color/toggle_btn_stroke_color"/>
+
+                            <com.google.android.material.button.MaterialButton
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:id="@+id/btnSubHold8"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="8 วิ"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/toggle_btn_text_color"
+                                app:backgroundTint="@color/toggle_btn_bg_tint"
+                                app:strokeColor="@color/toggle_btn_stroke_color"/>
+
+                            <com.google.android.material.button.MaterialButton
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:id="@+id/btnSubHold12"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="12 วิ"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/toggle_btn_text_color"
+                                app:backgroundTint="@color/toggle_btn_bg_tint"
+                                app:strokeColor="@color/toggle_btn_stroke_color"/>
+
+                            <com.google.android.material.button.MaterialButton
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:id="@+id/btnSubHoldForever"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1.35"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="ค้างตลอด"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/toggle_btn_text_color"
+                                app:backgroundTint="@color/toggle_btn_bg_tint"
+                                app:strokeColor="@color/toggle_btn_stroke_color"/>
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                        <SeekBar
+                            android:id="@+id/subHoldDurationSeekBar"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="20"
+                            android:progress="10"
+                            android:progressTint="#3EF0D8"
+                            android:thumbTint="#FF5AA5"
+                            android:layout_marginBottom="4dp"/>
                     </LinearLayout>
                 </LinearLayout>
 

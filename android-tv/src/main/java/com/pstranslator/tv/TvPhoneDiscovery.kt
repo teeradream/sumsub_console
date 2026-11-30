@@ -64,7 +64,7 @@ object TvPhoneDiscovery {
                 val respText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val json = JSONObject(respText)
                 val token = json.optString("token", "")
-                val pcName = json.optString("pc_name", "PS Translator")
+                val pcName = json.optString("pc_name", "SUMSUB")
                 if (token.isNotEmpty()) {
                     return@withContext PhoneServerInfo(cleanIp, token, pcName)
                 }

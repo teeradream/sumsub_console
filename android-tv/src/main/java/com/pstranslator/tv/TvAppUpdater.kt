@@ -15,8 +15,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object TvAppUpdater {
-    private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/teeradream/tibansub-/releases/latest"
-    private const val DIRECT_TV_APK_URL = "https://github.com/teeradream/tibansub-/releases/latest/download/TIBANSUB-Android-TV.apk"
+    private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/teeradream/tibansub_console/releases/latest"
+    private const val DIRECT_TV_APK_URL = "https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB-Android-TV.apk"
 
     data class TvReleaseInfo(
         val tagName: String,
@@ -42,7 +42,7 @@ object TvAppUpdater {
         try {
             val conn = (URL(GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "PS-Translator-Android-TV")
+                setRequestProperty("User-Agent", "SUMSUB-Android-TV")
                 setRequestProperty("Accept", "application/vnd.github+json")
                 connectTimeout = 6000
                 readTimeout = 6000
@@ -65,7 +65,7 @@ object TvAppUpdater {
                     val aName = a.optString("name", "")
                     val url = a.optString("browser_download_url", "")
                     if (url.isEmpty() || !aName.endsWith(".apk", ignoreCase = true)) continue
-                    if (aName.equals("TIBANSUB-Android-TV.apk", ignoreCase = true) ||
+                    if (aName.equals("SUMSUB-Android-TV.apk", ignoreCase = true) ||
                         aName.contains("tv", ignoreCase = true)
                     ) {
                         apkUrl = url
@@ -91,7 +91,7 @@ object TvAppUpdater {
             val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "PS-Translator-Android-TV")
+                setRequestProperty("User-Agent", "SUMSUB-Android-TV")
                 connectTimeout = 15000
                 readTimeout = 30000
             }

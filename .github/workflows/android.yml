@@ -1,4 +1,4 @@
-name: Build TIBANSUB All-in-One APK
+name: Build SUMSUB All-in-One APK
 
 on:
   push:
@@ -12,7 +12,7 @@ jobs:
       contents: write
 
     steps:
-      - name: Checkout TIBANSUB source
+      - name: Checkout SUMSUB source
         uses: actions/checkout@v4
 
       - name: Install system build dependencies
@@ -51,28 +51,28 @@ jobs:
           cp openssl-1.1.1s.tar.gz app/ || true
           cp openssl-1.1.1s.tar.gz lib/ || true
 
-      - name: Build Android TV Companion, Package Samsung WGT & Build TIBANSUB All-in-One APK
+      - name: Build Android TV Companion, Package Samsung WGT & Build SUMSUB All-in-One APK
         run: ./gradlew :android-tv:assembleDebug :app:assembleDebug --stacktrace
 
       - name: Collect Release Artifacts
         run: |
           mkdir -p dist
           APK_FILE=$(find app/build/outputs/apk/ -name "*.apk" | head -n 1)
-          cp "$APK_FILE" dist/TIBANSUB.apk
+          cp "$APK_FILE" dist/SUMSUB.apk
           TV_APK_FILE=$(find android-tv/build/outputs/apk/ -name "*.apk" | head -n 1)
-          cp "$TV_APK_FILE" dist/TIBANSUB-Android-TV.apk
-          cp tizen-tv/TIBANSUB-Samsung-TV.wgt dist/TIBANSUB-Samsung-TV.wgt
+          cp "$TV_APK_FILE" dist/SUMSUB-Android-TV.apk
+          cp tizen-tv/TIBANSUB-Samsung-TV.wgt dist/SUMSUB-Samsung-TV.wgt
           ls -lh dist/
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: TIBANSUB-AllInOne-Package
+          name: SUMSUB-AllInOne-Package
           path: |
             dist/*.apk
             dist/*.wgt
 
-      - name: Read TIBANSUB version from app/build.gradle
+      - name: Read SUMSUB version from app/build.gradle
         id: ver
         run: |
           VER=$(grep -oP 'versionName\s+"\K[^"]+' app/build.gradle | head -n 1)
@@ -84,14 +84,13 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/main')
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          name: "TIBANSUB ${{ steps.ver.outputs.tag }} (PS5/PS4 + Xbox All-in-One Translator & Built-in TV Installer)"
+          name: "SUMSUB ${{ steps.ver.outputs.tag }} (PS5/PS4 + Xbox All-in-One Translator & Built-in TV Installer)"
           body: |
-            ### TIBANSUB ${{ steps.ver.outputs.tag }} — All-in-One Console Translator
-            - **แก้ไขระบบล็อกอิน PSN Account ID อัตโนมัติ** (OAuth Secret & Endpoint ที่ถูกต้องตามมาตรฐาน Remote Play)
-            - **แก้ไขระบบล็อกอิน Samsung Account และติดตั้ง `.wgt` เข้าทีวี Samsung** (Official OAuth Callback + ออกใบรับรอง DUID อัตโนมัติ + `vd_appinstall`)
-            - **ธีมใหม่ Option B (Leonida Twilight Dusk)** + ไอคอนใหม่ Retro-Neon Gamepad + โลโก้เวกเตอร์ PlayStation & Xbox + ลบอิโมจิทั้งหมด
-            - **หน้า "ตั้งค่า" ใหม่** เพิ่มเลขเวอร์ชัน ปุ่มเช็กอัปเดต และระบบแยกหมวดหมู่คลังซับของเกมพร้อมนำเข้าไฟล์ซับ (.db/.tsv) แยกแต่ละเกม
-            - **เพิ่มปุ่ม `< ย้อนกลับ` มุมซ้ายบนในหน้าสตรีม** พร้อมคงหน้าจอซับหลัก ป๊อปอัพซ้าย/ขวา และเมนูสามขีด (`☰`) แบบต้นฉบับครบ 100%
+            ### SUMSUB (ซุ้มซับ) ${{ steps.ver.outputs.tag }} — All-in-One Console Translator
+            - **รีแบรนด์ชื่อแอปเป็น SUMSUB (ซุ้มซับ)** พร้อมโลโก้ใหม่ **`SS`** สไตล์ Neon Glass ครบทั้งมือถือ Android, Android TV และ Samsung Smart TV
+            - **แก้บั๊กซับค้างบนหน้าจอทีวีเมื่อมือถือหลุดการเชื่อมต่อ Remote Play** (เคลียร์ซับและป๊อปอัปบนทีวีทันทีเมื่อการเชื่อมต่อหลุด ออกจากหน้าสตรีม หรือปิดแอป)
+            - **เพิ่มการตั้งค่าเวลาแสดงซับหลัก (วินาที / ค้างตลอด)** เลือกได้ตั้งแต่ 1–20 วินาที หรือค้างตลอดจนกว่าจะมีประโยคใหม่ ปรับได้ทั้งในหน้า `ตั้งค่า` และปรับสดในเมนู `☰` (ซิงก์ทั้งมือถือและทีวีทันที)
+            - **อัปเดตคลังซับ GTA 6 รวม 23,391 ประโยค** พร้อมระบบล็อกอิน PSN อัตโนมัติ, ติดตั้งแอปทีวี Samsung (`.wgt`) และ Android TV (`.apk`) ในตัว
           files: |
             dist/*.apk
             dist/*.wgt

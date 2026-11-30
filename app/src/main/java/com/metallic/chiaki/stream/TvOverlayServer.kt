@@ -113,6 +113,28 @@ class TvOverlayServer(
 		serverSocket = null
 	}
 
+	fun clearOverlayState() {
+		val seq = ++stateSeq
+		val obj = JSONObject().apply {
+			put("seq", seq)
+			put("areas", true)
+			put("overlays", false)
+			put("fontSizeSp", 26)
+			put("textColor", "#00FF88")
+			put("bgOpacity", 80)
+			put("subBgEnabled", true)
+			put("position", "BOTTOM")
+			put("verticalPercent", 15)
+			put("maxLines", 3)
+			put("subHoldMs", 0L)
+			put("subtitles", JSONArray())
+			put("popupLeft", "")
+			put("popupRight", "")
+			put("noteText", "")
+		}
+		stateJsonString = obj.toString()
+	}
+
 	fun updateOverlayState(
 		subtitles: List<Pair<String, String>>,
 		maxHistoryLines: Int,
@@ -129,7 +151,8 @@ class TvOverlayServer(
 		popupRightVerticalPercent: Int,
 		noteText: String?,
 		speakerColorMode: String = "SAME",
-		speakerCustomColorHex: String = "#FFD700"
+		speakerCustomColorHex: String = "#FFD700",
+		subHoldMs: Long = 10000L
 	) {
 		val seq = ++stateSeq
 		val colorHex = String.format("#%06X", 0xFFFFFF and textColorInt)
@@ -157,6 +180,7 @@ class TvOverlayServer(
 			put("position", position)
 			put("verticalPercent", verticalPercent.coerceIn(0, 100))
 			put("maxLines", maxHistoryLines)
+			put("subHoldMs", subHoldMs.coerceAtLeast(0L))
 			put("subtitles", subsArray)
 			put("popupLeft", popupLeftText ?: "")
 			put("popupRight", popupRightText ?: "")
@@ -237,7 +261,7 @@ class TvOverlayServer(
 					markTvConnected(tvName)
 					val resp = JSONObject().apply {
 						put("token", DEFAULT_TOKEN)
-						put("pc_name", "PS Translator")
+						put("pc_name", "SUMSUB")
 					}.toString()
 					sendResponse(socket, 200, "application/json; charset=utf-8", resp)
 				}
@@ -335,7 +359,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=1920, height=1080">
-<title>PS Translator TV Overlay</title>
+<title>SUMSUB TV Overlay</title>
 <style>
   @font-face {
     font-family: 'GTAPromptLight';
@@ -533,6 +557,9 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
 <script>
 (function() {
   var lastSeq = -1;
+  var failCount = 0;
+  var lastOkMs = Date.now();
+  var subHideTimer = null;
   var subAnchor = document.getElementById('sub-anchor');
   var subBox = document.getElementById('sub-box');
   var sub0 = document.getElementById('sub-0');
@@ -544,6 +571,23 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
   var popRSender = document.getElementById('pop-r-sender');
   var popRBody = document.getElementById('pop-r-body');
   var noteC = document.getElementById('note-card');
+
+  function clearAllOverlays() {
+    if (subHideTimer) { clearTimeout(subHideTimer); subHideTimer = null; }
+    subBox.style.display = 'none';
+    sub0.textContent = '';
+    sub1.textContent = '';
+    sub2.textContent = '';
+    sub1.style.display = 'none';
+    sub2.style.display = 'none';
+    popL.style.display = 'none';
+    popL.textContent = '';
+    popR.style.display = 'none';
+    popRBody.textContent = '';
+    noteC.style.display = 'none';
+    noteC.textContent = '';
+    lastSeq = -1;
+  }
 
   function splitSenderBody(text, defSender) {
     var idx = text.indexOf(':');
@@ -563,6 +607,8 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
     x.timeout = 1800;
     x.onload = function() {
       if (x.status === 200) {
+        failCount = 0;
+        lastOkMs = Date.now();
         try {
           var s = JSON.parse(x.responseText);
           if (s.seq !== lastSeq) {
@@ -570,10 +616,17 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
             render(s);
           }
         } catch (e) {}
+      } else {
+        failCount++;
+        if (failCount >= 2) clearAllOverlays();
       }
       setTimeout(poll, 180);
     };
     x.onerror = x.ontimeout = function() {
+      failCount++;
+      if (failCount >= 2 || (Date.now() - lastOkMs) > 2200) {
+        clearAllOverlays();
+      }
       setTimeout(poll, 600);
     };
     x.send(null);
@@ -650,6 +703,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
     subBox.style.boxShadow = 'none';
     subBox.style.padding = alpha > 0 ? '12px 26px' : '4px 10px';
 
+    if (subHideTimer) { clearTimeout(subHideTimer); subHideTimer = null; }
     var subs = s.subtitles || [];
     if (subs.length === 0) {
       subBox.style.display = 'none';
@@ -675,6 +729,13 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
         sub2.style.fontSize = Math.round(basePx * 0.76) + 'px';
       } else {
         sub2.style.display = 'none';
+      }
+
+      var holdMs = (s.subHoldMs !== undefined) ? s.subHoldMs : 10000;
+      if (holdMs > 0) {
+        subHideTimer = setTimeout(function() {
+          subBox.style.display = 'none';
+        }, holdMs + 400);
       }
     }
 

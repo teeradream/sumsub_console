@@ -472,7 +472,7 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/json"
-            putExtra(Intent.EXTRA_TITLE, "tibansub_backup.json")
+            putExtra(Intent.EXTRA_TITLE, "sumsub_backup.json")
         }
         @Suppress("DEPRECATION")
         startActivityForResult(intent, REQUEST_CODE_EXPORT_BACKUP)

@@ -67,7 +67,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		private const val MIN_SUB_FONT_SIZE = 10
 		private const val MAX_SUB_FONT_SIZE = 80
 		private const val REQUEST_CODE_IMPORT_CACHE_DB = 9042
-		private const val SUBTITLE_AUTO_HIDE_MS = 10000L
+		private const val DEFAULT_SUBTITLE_HOLD_SECONDS = 10
 	}
 
 	private var viewModel: StreamViewModel? = null
@@ -271,6 +271,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	// Subtitle cascade history and styling options
 	private val subtitleHistory = mutableListOf<SubtitleHistoryItem>()
 	private var maxHistoryLines = 3
+	private var mainSubHoldSeconds = 10 // 0 = Always keep until next subtitle / disconnect; 1..20 = seconds
+	private var isSyncingSubHoldUI = false
+	private var wasStreamConnected = false
 	private var currentSubTextColor = Color.parseColor("#00FF88")
 	private var currentSpeakerColorMode = "SAME" // "SAME", "CUSTOM", "AUTO"
 	private var currentSpeakerCustomColor = Color.parseColor("#FFD700")
@@ -297,10 +300,52 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			} else {
 				viewModel?.session?.state?.value == StreamStateConnected
 			}
-			if (streamReady && !isCapturing) {
-				captureAndProcessSubtitle()
+			if (streamReady) {
+				wasStreamConnected = true
+				if (!isCapturing) {
+					captureAndProcessSubtitle()
+				}
+			} else if (wasStreamConnected) {
+				// Remote Play / Xbox disconnected -> clear any stale subtitles & popups on phone and TV immediately
+				wasStreamConnected = false
+				clearAllLiveSubtitlesAndSyncTv()
 			}
 			uiVisibilityHandler.postDelayed(this, 350)
+		}
+	}
+
+	private fun scheduleMainSubtitleAutoHide() {
+		uiVisibilityHandler.removeCallbacks(autoHideSubtitleRunnable)
+		if (mainSubHoldSeconds > 0) {
+			uiVisibilityHandler.postDelayed(autoHideSubtitleRunnable, mainSubHoldSeconds * 1000L)
+		}
+	}
+
+	private fun clearAllLiveSubtitlesAndSyncTv() {
+		uiVisibilityHandler.removeCallbacks(autoHideSubtitleRunnable)
+		uiVisibilityHandler.removeCallbacks(hidePopupLeftRunnable)
+		uiVisibilityHandler.removeCallbacks(hidePopupRightRunnable)
+		uiVisibilityHandler.removeCallbacks(hideNoteCardRunnable)
+		subtitleHistory.clear()
+		lastTranslatedEnglish = ""
+		lastTranslatedThai = ""
+		lastPopupLeftEnglish = ""
+		lastPopupLeftThai = ""
+		isPopupLeftVisible = false
+		lastPopupRightEnglish = ""
+		lastPopupRightThai = ""
+		isPopupRightVisible = false
+		lastNoteThai = ""
+		lastNoteEnglish = ""
+		if (::binding.isInitialized && !isDestroyed) {
+			binding.popupLeftCard.isVisible = false
+			binding.purePopupLeftCard.isVisible = false
+			binding.popupRightCard.isVisible = false
+			binding.purePopupRightCard.isVisible = false
+			binding.noteTranslationCard.isVisible = false
+			renderSubtitles()
+		} else {
+			tvOverlayServer?.clearOverlayState()
 		}
 	}
 
@@ -418,6 +463,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100)
 		popupRightVerticalPercent = cropPrefs.getInt("popup_right_vertical_percent", 8).coerceIn(0, 100)
 		maxHistoryLines = cropPrefs.getInt("sub_history_limit", 3).coerceIn(1, 3)
+		mainSubHoldSeconds = cropPrefs.getInt("sub_hold_seconds", 10).coerceIn(0, 20)
 
 		setupSubtitleCustomizationUI()
 		applySubtitleStyles()
@@ -578,6 +624,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				},
 				onError = { errMsg ->
 					binding.progressBar.visibility = View.GONE
+					wasStreamConnected = false
+					clearAllLiveSubtitlesAndSyncTv()
 					if (!isFinishing && !isDestroyed) {
 						Toast.makeText(this, errMsg, Toast.LENGTH_LONG).show()
 					}
@@ -767,8 +815,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 						subtitleHistory.removeAt(subtitleHistory.size - 1)
 					}
 					renderSubtitles()
-					uiVisibilityHandler.removeCallbacks(autoHideSubtitleRunnable)
-					uiVisibilityHandler.postDelayed(autoHideSubtitleRunnable, SUBTITLE_AUTO_HIDE_MS)
+					scheduleMainSubtitleAutoHide()
 					if (isTtsEnabled && thai != englishForTranslate) {
 						speakTranslation(text, thai)
 					}
@@ -941,8 +988,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 					if (subtitleHistory.isEmpty()) {
 						subtitleHistory.add(SubtitleHistoryItem("Subtitle position preview", "ตัวอย่างตำแหน่งซับไตเติ้ล"))
 					}
-					uiVisibilityHandler.removeCallbacks(autoHideSubtitleRunnable)
-					uiVisibilityHandler.postDelayed(autoHideSubtitleRunnable, SUBTITLE_AUTO_HIDE_MS)
+					scheduleMainSubtitleAutoHide()
 					applySubtitleStyles()
 				}
 			}
@@ -1127,6 +1173,56 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				renderSubtitles()
 			}
 		}
+
+		// 6. Main Subtitle Display Duration (Seconds: 0 = Always keep until next subtitle / disconnect, 1..20 = seconds)
+		syncSubHoldDurationUI()
+		binding.subHoldPresetToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+			if (isChecked && !isSyncingSubHoldUI) {
+				mainSubHoldSeconds = when (checkedId) {
+					R.id.btnSubHold3 -> 3
+					R.id.btnSubHold5 -> 5
+					R.id.btnSubHold8 -> 8
+					R.id.btnSubHold12 -> 12
+					R.id.btnSubHoldForever -> 0
+					else -> 10
+				}
+				cropPrefs.edit().putInt("sub_hold_seconds", mainSubHoldSeconds).apply()
+				syncSubHoldDurationUI()
+				if (subtitleHistory.isNotEmpty()) scheduleMainSubtitleAutoHide()
+				syncTvOverlayState()
+			}
+		}
+
+		binding.subHoldDurationSeekBar.max = 20
+		binding.subHoldDurationSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+			override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+				if (fromUser && !isSyncingSubHoldUI) {
+					mainSubHoldSeconds = progress.coerceIn(0, 20)
+					syncSubHoldDurationUI()
+				}
+			}
+			override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+			override fun onStopTrackingTouch(seekBar: SeekBar?) {
+				cropPrefs.edit().putInt("sub_hold_seconds", mainSubHoldSeconds).apply()
+				if (subtitleHistory.isNotEmpty()) scheduleMainSubtitleAutoHide()
+				syncTvOverlayState()
+			}
+		})
+	}
+
+	private fun syncSubHoldDurationUI() {
+		isSyncingSubHoldUI = true
+		binding.tvCurrentSubHoldDuration.text = if (mainSubHoldSeconds <= 0) "ค้างตลอด" else "$mainSubHoldSeconds วินาที"
+		binding.subHoldDurationSeekBar.progress = mainSubHoldSeconds.coerceIn(0, 20)
+		when (mainSubHoldSeconds) {
+			3 -> binding.subHoldPresetToggleGroup.check(R.id.btnSubHold3)
+			5 -> binding.subHoldPresetToggleGroup.check(R.id.btnSubHold5)
+			8 -> binding.subHoldPresetToggleGroup.check(R.id.btnSubHold8)
+			12 -> binding.subHoldPresetToggleGroup.check(R.id.btnSubHold12)
+			0 -> binding.subHoldPresetToggleGroup.check(R.id.btnSubHoldForever)
+			else -> binding.subHoldPresetToggleGroup.clearChecked()
+		}
+		isSyncingSubHoldUI = false
 	}
 
 	private fun updateSubPositionLabel() {
@@ -1224,7 +1320,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			"VOICE" -> "การออกเสียงพากย์"
 			"MODE" -> "โหมดและการแสดงผล"
 			"API" -> "ตั้งค่า API แปล & พากย์"
-			else -> "ตั้งค่า PS Translator"
+			else -> "ตั้งค่า SUMSUB"
 		}
 		if (page == "API") {
 			refreshCacheStatsUI()
@@ -1471,7 +1567,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			binding.btnInAppUpdateApk.text = "เช็กอัปเดต..."
 			ocrScope.launch {
 				val info = AppUpdater.fetchLatestReleaseInfo()
-				val url = info?.apkUrl ?: "https://github.com/teeradream/ps-translator/releases/latest/download/PS-Translator.apk"
+				val url = info?.apkUrl ?: "https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB.apk"
 				val ok = AppUpdater.downloadAndInstallApk(this@StreamActivity, url) { pct ->
 					if (!isDestroyed && !isFinishing) {
 						binding.btnInAppUpdateApk.text = "โหลด $pct%..."
@@ -1498,7 +1594,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			binding.tvSamsungCastStatus.text = "✓ เชื่อมต่อกับทีวีแล้ว: $connectedTv (IP: $ip:${TvOverlayServer.PORT})"
 			binding.tvSamsungCastStatus.setTextColor(Color.parseColor("#3EF0D8"))
 		} else {
-			binding.tvSamsungCastStatus.text = "พร้อมเชื่อมต่อทีวีใน Wi-Fi บ้าน (IP: $ip) — เปิดแอป PS Translator TV บนทีวีได้เลย"
+			binding.tvSamsungCastStatus.text = "พร้อมเชื่อมต่อทีวีใน Wi-Fi บ้าน (IP: $ip) — เปิดแอป SUMSUB TV บนทีวีได้เลย"
 			binding.tvSamsungCastStatus.setTextColor(Color.parseColor("#E0C8F5"))
 		}
 	}
@@ -1524,7 +1620,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			popupRightVerticalPercent = popupRightVerticalPercent,
 			noteText = if (showNote) lastNoteThai else null,
 			speakerColorMode = currentSpeakerColorMode,
-			speakerCustomColorHex = String.format("#%06X", 0xFFFFFF and currentSpeakerCustomColor)
+			speakerCustomColorHex = String.format("#%06X", 0xFFFFFF and currentSpeakerCustomColor),
+			subHoldMs = if (mainSubHoldSeconds <= 0) 0L else mainSubHoldSeconds * 1000L
 		)
 	}
 
@@ -4077,8 +4174,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			setRequestProperty("Authorization", "Bearer $apiKey")
 			setRequestProperty("Content-Type", "application/json")
 			if (provider == TranslationProvider.OPENROUTER) {
-				setRequestProperty("HTTP-Referer", "https://github.com/teeradream/ps-translator")
-				setRequestProperty("X-Title", "PS Translator")
+				setRequestProperty("HTTP-Referer", "https://github.com/teeradream/tibansub_console")
+				setRequestProperty("X-Title", "SUMSUB")
 			}
 			connectTimeout = 3500
 			readTimeout = 4500
@@ -4560,6 +4657,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	{
 		super.onStop()
 		if (!isChangingConfigurations) {
+			wasStreamConnected = false
+			clearAllLiveSubtitlesAndSyncTv()
 			viewModel?.session?.pause()
 		}
 	}
@@ -4583,6 +4682,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		uiVisibilityHandler.removeCallbacks(hidePopupLeftRunnable)
 		uiVisibilityHandler.removeCallbacks(hidePopupRightRunnable)
 		uiVisibilityHandler.removeCallbacks(autoHideSubtitleRunnable)
+		tvOverlayServer?.clearOverlayState()
 		tvOverlayServer?.stop()
 		tvOverlayServer = null
 		activeUtterances.clear()
@@ -4655,11 +4755,14 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		{
 			is StreamStateConnected ->
 			{
+				wasStreamConnected = true
 				binding.subtitleOverlayContainer.isVisible = false
 			}
 
 			is StreamStateQuit ->
 			{
+				wasStreamConnected = false
+				clearAllLiveSubtitlesAndSyncTv()
 				if(dialogContents != StreamQuitDialog)
 				{
 					if(state.reason.isError)
@@ -4692,6 +4795,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 			is StreamStateCreateError ->
 			{
+				wasStreamConnected = false
+				clearAllLiveSubtitlesAndSyncTv()
 				if(dialogContents != CreateErrorDialog)
 				{
 					dialog?.dismiss()

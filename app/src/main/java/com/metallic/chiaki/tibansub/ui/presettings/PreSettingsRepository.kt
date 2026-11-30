@@ -17,6 +17,7 @@ data class PreSettingsSnapshot(
     val subBgEnabled: Boolean = true,
     val subBgOpacity: Int = 80,
     val subHistoryLimit: Int = 3,
+    val subHoldSeconds: Int = 10,
     val popupZonesMode: Boolean = false,
     val filterShortUi: Boolean = true,
     val ttsVoiceEnabled: Boolean = false,
@@ -80,6 +81,7 @@ class PreSettingsRepository(private val context: Context) {
             subBgEnabled = cropPrefs.getBoolean("sub_bg_enabled", true),
             subBgOpacity = cropPrefs.getInt("sub_bg_opacity", 80).coerceIn(0, 100),
             subHistoryLimit = cropPrefs.getInt("sub_history_limit", 3).coerceIn(1, 3),
+            subHoldSeconds = cropPrefs.getInt("sub_hold_seconds", 10).coerceIn(0, 20),
             popupZonesMode = cropPrefs.getBoolean("popup_zones_mode", false),
             filterShortUi = cropPrefs.getBoolean("filter_short_ui", true),
             ttsVoiceEnabled = cropPrefs.getBoolean("tts_voice_enabled", false),
@@ -113,6 +115,7 @@ class PreSettingsRepository(private val context: Context) {
             .putBoolean("sub_bg_enabled", snapshot.subBgEnabled)
             .putInt("sub_bg_opacity", snapshot.subBgOpacity.coerceIn(0, 100))
             .putInt("sub_history_limit", snapshot.subHistoryLimit.coerceIn(1, 3))
+            .putInt("sub_hold_seconds", snapshot.subHoldSeconds.coerceIn(0, 20))
             .putBoolean("popup_zones_mode", snapshot.popupZonesMode)
             .putBoolean("filter_short_ui", snapshot.filterShortUi)
             .putBoolean("tts_voice_enabled", snapshot.ttsVoiceEnabled)

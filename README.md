@@ -1,25 +1,25 @@
-# TIBANSUB (All-in-One PS5/PS4 & Xbox Translator + Built-in TV Installer)
+# SUMSUB (ซุ้มซับ) — All-in-One PS5/PS4 & Xbox Translator + Built-in TV Installer
 
 <p align="center">
-  <img src="app/src/main/res/drawable-nodpi/tibansub_logo_badge.png" width="128" height="128" alt="TIBANSUB Logo" />
+  <img src="app/src/main/res/drawable-nodpi/tibansub_logo_badge.png" width="128" height="128" alt="SUMSUB Logo" />
 </p>
 
 <p align="center">
-  <b>แอปแปลซับไตเติลเกมและพากย์เสียงไทยแบบเรียลไทม์ รองรับทั้ง PlayStation 5 / PS4 และ Xbox Series X|S / One ในแอปเดียว</b><br/>
+  <b>SUMSUB (SS) — แอปแปลซับไตเติลเกมและพากย์เสียงไทยแบบเรียลไทม์ รองรับทั้ง PlayStation 5 / PS4 และ Xbox Series X|S / One ในแอปเดียว</b><br/>
   <i>ธีม Leonida Twilight Dusk (Liquid Glass) พร้อมตัวติดตั้งแอปทีวี Samsung (.wgt) และ Android TV (.apk) ในตัว</i>
 </p>
 
 ---
 
-## ดาวน์โหลด TIBANSUB (เวอร์ชันล่าสุด v1.2.4)
+## ดาวน์โหลด SUMSUB (เวอร์ชันล่าสุด v1.3.0)
 
 เลือกดาวน์โหลดไฟล์ที่ตรงกับอุปกรณ์ของคุณด้านล่างนี้ได้เลยครับ *(แนะนำให้โหลดไฟล์หลักสำหรับมือถือ Android เพียงไฟล์เดียว เพราะมีตัวติดตั้งแอปทีวีฝังอยู่ในตัวแล้ว)*
 
 | ไฟล์ดาวน์โหลด | สำหรับอุปกรณ์ | คำอธิบาย |
 | :--- | :--- | :--- |
-| **[ดาวน์โหลด TIBANSUB.apk (ไฟล์หลัก — แนะนำ)](https://github.com/teeradream/tibansub_console/releases/latest/download/TIBANSUB.apk)** | **มือถือ / แท็บเล็ต Android** | แอปหลักสำหรับเชื่อมต่อ PS5/PS4/Xbox แปลซับสด พากย์ไทย และยิงติดตั้งแอปเข้าทีวี Samsung / Android TV ได้ในคลิกเดียว |
-| **[ดาวน์โหลด TIBANSUB-Android-TV.apk](https://github.com/teeradream/tibansub_console/releases/latest/download/TIBANSUB-Android-TV.apk)** | **Android TV / Google TV** | แอปฝั่งทีวีสำหรับแสดงซับไทย 4K บนจอทีวี (สามารถกดส่งติดตั้งจากมือถือในแท็บ `ติดตั้งทีวี` ได้เลยโดยไม่ต้องโหลดแยก) |
-| **[ดาวน์โหลด TIBANSUB-Samsung-TV.wgt](https://github.com/teeradream/tibansub_console/releases/latest/download/TIBANSUB-Samsung-TV.wgt)** | **Samsung Smart TV (Tizen)** | แอปฝั่งทีวี Samsung (ปกติไม่ต้องโหลดแยก แอปมือถือจะออกใบรับรองและติดตั้งเข้าทีวีให้โดยอัตโนมัติ) |
+| **[ดาวน์โหลด SUMSUB.apk (ไฟล์หลัก — แนะนำ)](https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB.apk)** | **มือถือ / แท็บเล็ต Android** | แอปหลักสำหรับเชื่อมต่อ PS5/PS4/Xbox แปลซับสด พากย์ไทย และยิงติดตั้งแอปเข้าทีวี Samsung / Android TV ได้ในคลิกเดียว |
+| **[ดาวน์โหลด SUMSUB-Android-TV.apk](https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB-Android-TV.apk)** | **Android TV / Google TV** | แอปฝั่งทีวีสำหรับแสดงซับไทย 4K บนจอทีวี (สามารถกดส่งติดตั้งจากมือถือในแท็บ `ติดตั้งทีวี` ได้เลยโดยไม่ต้องโหลดแยก) |
+| **[ดาวน์โหลด SUMSUB-Samsung-TV.wgt](https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB-Samsung-TV.wgt)** | **Samsung Smart TV (Tizen)** | แอปฝั่งทีวี Samsung (ปกติไม่ต้องโหลดแยก แอปมือถือจะออกใบรับรองและติดตั้งเข้าทีวีให้โดยอัตโนมัติ) |
 | **[ดูเวอร์ชันทั้งหมด (GitHub Releases)](https://github.com/teeradream/tibansub_console/releases)** | ทุกอุปกรณ์ | รวมไฟล์ติดตั้งและประวัติการอัปเดตย้อนหลังทั้งหมด |
 
 > **หมายเหตุการอัปเดต:** เมื่อมีเวอร์ชันใหม่ สามารถกดปุ่ม **เช็กอัปเดต** ในหน้า `ตั้งค่า` เพื่ออัปเดตทับได้ทันที ข้อมูลการจับคู่ PS5, API Key และตั้งค่าทั้งหมดจะอยู่ครบ 100% และไม่จำเป็นต้องติดตั้งแอปบนทีวีใหม่
@@ -47,14 +47,15 @@ https://github.com/user-attachments/assets/136a039a-d4a6-4d4b-bb02-720330baa43f
 
 ---
 
-## ไฮไลต์ฟีเจอร์ทั้งหมดของ TIBANSUB
+## ไฮไลต์ฟีเจอร์ทั้งหมดของ SUMSUB
 
 1. **รองรับทั้ง PlayStation และ Xbox ในแอปเดียว**
    - **PlayStation 5 / PS4:** ใช้ Engine หลังบ้าน `libchiaki` ความหน่วงต่ำ พร้อมระบบ **ล็อกอินดึง PSN Account ID อัตโนมัติในแอป** และหน้าจับคู่รหัส PIN 8 หลักสไตล์ Glassy OTP
    - **Xbox Series X|S & Xbox One:** เชื่อมต่อผ่านบัญชี Microsoft OAuth2 และสตรีมภาพผ่าน **Xbox Home Console WebRTC** เข้าสู่ระบบแปลภาษากลางตัวเดียวกันทันที
 2. **ปรับแต่งซับและกรอบอ่านข้อความได้อิสระหลังเชื่อมต่อ**
    - เพิ่มและลากย่อขยายกรอบจับซับได้ 3 รูปแบบ: กรอบซับหลักสีเขียว, กรอบแปลเฉพาะจุดสีฟ้า (เอกสาร/เมนู) และกรอบป๊อปอัปอัตโนมัติซ้าย/ขวา
-   - ปรับความสูง-ต่ำซับหลัก (`0–100%`), ปรับความสูง-ต่ำกล่องซ้าย/ขวา, ขนาดฟอนต์ (`10–80 sp`), สีซับ 6 สี, **สีชื่อตัวละคร (สีเดียวกับซับ / กำหนดเอง / แยกสีอัตโนมัติ 0ms)** และความโปร่งแสงพื้นหลัง ซิงก์สดทั้งมือถือและทีวี
+   - ปรับความสูง-ต่ำซับหลัก (`0–100%`), ปรับความสูง-ต่ำกล่องซ้าย/ขวา, ขนาดฟอนต์ (`10–80 sp`), **เวลาแสดงซับหลัก (1–20 วินาที หรือค้างตลอด)**, สีซับ 6 สี, **สีชื่อตัวละคร (สีเดียวกับซับ / กำหนดเอง / แยกสีอัตโนมัติ 0ms)** และความโปร่งแสงพื้นหลัง ซิงก์สดทั้งมือถือและทีวี
+   - **เคลียร์ซับบนทีวีอัตโนมัติ** ทันทีเมื่อการเชื่อมต่อ Remote Play บนมือถือหลุดหรือออกจากหน้าสตรีม ไม่เหลือซับค้างบนหน้าจอทีวี
 3. **คลังซับออฟไลน์ 0ms แยกตามหมวดหมู่เกม + AI 7 ค่าย**
    - รองรับ Gemini AI, Groq, Cerebras, OpenAI, OpenRouter, Custom Endpoint และ Google Translate ฟรี
    - สร้างหมวดหมู่เกมและนำเข้าไฟล์ซับ `.db` / `.tsv` แยกแต่ละเกมได้เอง พร้อมปุ่ม **เช็กอัปเดต** ในหน้าตั้งค่า
@@ -69,7 +70,7 @@ https://github.com/user-attachments/assets/136a039a-d4a6-4d4b-bb02-720330baa43f
 เมื่อ Push ขึ้น GitHub Repository ระบบ `.github/workflows/android.yml` จะทำการ:
 1. บิลด์แอปฝั่ง Android TV (`:android-tv:assembleDebug`) และแพ็กแอปฝั่ง Samsung Tizen (`packageTizenWgt`)
 2. ฝังไฟล์ทั้งคู่เข้าสู่ `app/src/main/assets/tv/` อัตโนมัติ
-3. คอมไพล์ `libchiaki` NDK และสร้างไฟล์ **`TIBANSUB.apk`** แบบ All-in-One ขึ้นหน้า GitHub Releases ทันที
+3. คอมไพล์ `libchiaki` NDK และสร้างไฟล์ **`SUMSUB.apk`** แบบ All-in-One ขึ้นหน้า GitHub Releases ทันที
 
 ## License
 พัฒนาต่อยอดภายใต้สัญญาอนุญาตโอเพนซอร์ส **AGPLv3 / GPLv3**

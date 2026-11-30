@@ -420,7 +420,7 @@ object TizenSdbWgtInstaller {
                     )
 
                 // Step 4: Sign embedded .wgt using exact TizenWgtSigner format
-                onProgress("4/6 กำลังเซ็นไฟล์ TIBANSUB TV (.wgt) ด้วยใบรับรอง DUID...")
+                onProgress("4/6 กำลังเซ็นไฟล์ SUMSUB TV (.wgt) ด้วยใบรับรอง DUID...")
                 signEmbeddedWgtApps2SamsungFormat(context, signingBundle, signedWgtFile)
                 val wgtSizeKb = (signedWgtFile.length() / 1024).coerceAtLeast(1)
 
@@ -441,7 +441,7 @@ object TizenSdbWgtInstaller {
                 Thread.sleep(150)
 
                 // Step 6: Install using exact Apps2Samsung command: `0 vd_appinstall <appId> <remotePath>`
-                onProgress("6/6 กำลังติดตั้ง TIBANSUB TV บนทีวี (รอ 5-15 วินาที)...")
+                onProgress("6/6 กำลังติดตั้ง SUMSUB TV บนทีวี (รอ 5-15 วินาที)...")
                 val installOut = sdb.shellCommand("0 vd_appinstall $TIZEN_APP_ID $remoteWgtPath", timeoutMs = 60000)
                 val cleanLog = installOut.trim()
                 val lower = cleanLog.lowercase()
@@ -464,7 +464,7 @@ object TizenSdbWgtInstaller {
                         sdb.shellCommand("0 was_execute $TIZEN_APP_ID", timeoutMs = 8000)
                     } catch (_: Exception) {}
 
-                    Result.success("ติดตั้ง TIBANSUB TV บนทีวี Samsung ($cleanIp) สำเร็จแล้ว เปิดใช้งานได้จากเมนู Apps บนทีวีเลย")
+                    Result.success("ติดตั้ง SUMSUB TV บนทีวี Samsung ($cleanIp) สำเร็จแล้ว เปิดใช้งานได้จากเมนู Apps บนทีวีเลย")
                 } else if (cleanLog.isEmpty()) {
                     Result.failure(
                         IllegalStateException(
