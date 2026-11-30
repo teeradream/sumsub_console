@@ -63,7 +63,9 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 
 	if(!surface)
 	{
-		if(decoder->codec)
+		bool has_codec = (decoder->codec != NULL);
+		chiaki_mutex_unlock(&decoder->codec_mutex);
+		if(has_codec)
 		{
 			kill_decoder(decoder);
 			CHIAKI_LOGI(decoder->log, "Decoder shut down after surface was removed");
@@ -75,10 +77,22 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 	{
 #if __ANDROID_API__ >= 23
 		CHIAKI_LOGI(decoder->log, "Video decoder already initialized, swapping surface");
-		ANativeWindow *new_window = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
-		AMediaCodec_setOutputSurface(decoder->codec, new_window);
-		ANativeWindow_release(decoder->window);
-		decoder->window = new_window;
+		ANativeWindow *new_window = ANativeWindow_fromSurface(env, surface);
+		if(new_window)
+		{
+			media_status_t r = AMediaCodec_setOutputSurface(decoder->codec, new_window);
+			if(r == AMEDIA_OK)
+			{
+				if(decoder->window)
+					ANativeWindow_release(decoder->window);
+				decoder->window = new_window;
+			}
+			else
+			{
+				CHIAKI_LOGE(decoder->log, "AMediaCodec_setOutputSurface() failed: %d", (int)r);
+				ANativeWindow_release(new_window);
+			}
+		}
 #else
 		CHIAKI_LOGE(decoder->log, "Video Decoder already initialized");
 #endif

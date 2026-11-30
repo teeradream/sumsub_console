@@ -33,18 +33,24 @@ import com.metallic.chiaki.common.DiscoveredDisplayHost
 import com.metallic.chiaki.common.DisplayHost
 import com.metallic.chiaki.common.ManualDisplayHost
 import com.metallic.chiaki.lib.DiscoveryHost
+import com.metallic.chiaki.stream.BackgroundPsSnapshot
+import com.metallic.chiaki.stream.PsConnectionStatus
 import com.metallic.chiaki.tibansub.ui.presettings.PreSettingsSnapshot
 import com.metallic.chiaki.tibansub.ui.theme.*
 
 @Composable
 fun TibanHomeScreen(
     displayHosts: List<DisplayHost>,
+    bgPsState: BackgroundPsSnapshot,
     xboxGamertag: String,
     cacheSentenceCount: Int,
     activeGameLabel: String,
     preSettings: PreSettingsSnapshot,
     onUpdatePreSettings: (PreSettingsSnapshot) -> Unit,
+    onOpenPsHub: () -> Unit,
     onConnectPsHost: (DisplayHost) -> Unit,
+    onOpenRemoteMonitor: () -> Unit,
+    onDisconnectPs: () -> Unit,
     onWakePsHost: (DisplayHost) -> Unit,
     onDeleteManualHost: (ManualDisplayHost) -> Unit,
     onAddManualHostIp: (String) -> Unit,
@@ -82,14 +88,18 @@ fun TibanHomeScreen(
                 )
         )
 
-        // 1. PlayStation 5 / PS4 Console Card (libchiaki Backend)
+        // 1. PlayStation 5 / PS4 Console Card (Headless Background Hub + libchiaki)
+        val isPsBgConnected = bgPsState.status == PsConnectionStatus.CONNECTED
+        val isPsBgConnecting = bgPsState.status == PsConnectionStatus.CONNECTING
         LiquidGlassCard(
-            accentRimColor = TibanColors.AccentCyan,
+            accentRimColor = if (isPsBgConnected) TibanColors.AccentMint else TibanColors.AccentCyan,
             onClick = {
-                if (primaryPsHost != null) {
+                if (isPsBgConnected || isPsBgConnecting) {
+                    onOpenPsHub()
+                } else if (primaryPsHost != null) {
                     onConnectPsHost(primaryPsHost)
                 } else {
-                    onOpenPsPairing(null)
+                    onOpenPsHub()
                 }
             },
             modifier = Modifier.fillMaxWidth()
@@ -107,7 +117,7 @@ fun TibanHomeScreen(
                                 listOf(Color(0x4D006FCD), Color(0x4D3BF0FF))
                             )
                         )
-                        .border(1.2.dp, TibanColors.AccentCyan.copy(alpha = 0.75f), RoundedCornerShape(16.dp)),
+                        .border(1.2.dp, (if (isPsBgConnected) TibanColors.AccentMint else TibanColors.AccentCyan).copy(alpha = 0.78f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     PlayStationLogoIcon(
@@ -125,20 +135,25 @@ fun TibanHomeScreen(
                         color = Color.White
                     )
                     val psStatusText = when {
+                        isPsBgConnected -> {
+                            val tvInfo = bgPsState.overlay.connectedTvName?.let { " | TV: $it" } ?: ""
+                            "เชื่อมต่อเบื้องหลังอยู่: ${bgPsState.consoleName}$tvInfo"
+                        }
+                        isPsBgConnecting -> "กำลังเชื่อมต่อ ${bgPsState.consoleName} เบื้องหลัง..."
                         primaryPsHost != null && primaryPsHost.isRegistered -> {
                             val name = primaryPsHost.name ?: primaryPsHost.host
                             val standby = (primaryPsHost as? DiscoveredDisplayHost)?.discoveredHost?.state == DiscoveryHost.State.STANDBY
                             if (standby) "$name | โหมดพักเครื่อง (แตะเพื่อปลุก)"
-                            else "$name | พร้อมแปลภาษา"
+                            else "$name | แตะเพื่อเชื่อมต่อเบื้องหลัง & ตั้งค่า PS"
                         }
                         primaryPsHost != null -> "พบเครื่อง ${primaryPsHost.name ?: primaryPsHost.host} | แตะเพื่อจับคู่ครั้งแรก"
-                        else -> "ค้นหาอัตโนมัติใน Wi-Fi | แตะเพื่อจับคู่ PIN 8 หลัก"
+                        else -> "แตะเพื่อเข้า PlayStation Hub / จับคู่ PIN 8 หลัก"
                     }
                     Text(
                         text = psStatusText,
                         fontFamily = TibanPromptFontFamily,
                         fontSize = 12.5.sp,
-                        color = if (primaryPsHost?.isRegistered == true) TibanColors.AccentMint else TibanColors.TextSecondary
+                        color = if (isPsBgConnected || primaryPsHost?.isRegistered == true) TibanColors.AccentMint else TibanColors.TextSecondary
                     )
                 }
                 Icon(
@@ -149,8 +164,28 @@ fun TibanHomeScreen(
                 )
             }
 
-            // Discovered / saved PS consoles list + quick actions
-            if (displayHosts.isNotEmpty()) {
+            if (isPsBgConnected) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidGlassSelectablePill(
+                        label = "ตั้งค่า PS Hub",
+                        selected = true,
+                        onClick = onOpenPsHub,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LiquidGlassSelectablePill(
+                        label = "เปิดจอรีโมท",
+                        selected = false,
+                        onClick = onOpenRemoteMonitor,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LiquidGlassSelectablePill(
+                        label = "ตัดการเชื่อม",
+                        selected = false,
+                        onClick = onDisconnectPs
+                    )
+                }
+            } else if (displayHosts.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 displayHosts.forEach { host ->
                     val isStandby = (host as? DiscoveredDisplayHost)?.discoveredHost?.state == DiscoveryHost.State.STANDBY
@@ -332,10 +367,15 @@ fun TibanHomeScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
             LiquidGlassButton(
-                text = if (primaryPsHost?.isRegistered == true) "เริ่มเชื่อมต่อ & แปลภาษา"
-                else "ตั้งค่าจับคู่เครื่องเพื่อเริ่มใช้งาน",
+                text = when {
+                    isPsBgConnected -> "เปิด PlayStation Hub (กำลังเชื่อมต่ออยู่)"
+                    primaryPsHost?.isRegistered == true -> "เชื่อมต่อ PS เบื้องหลัง & เข้าหน้าควบคุม"
+                    else -> "ตั้งค่าจับคู่เครื่องเพื่อเริ่มใช้งาน"
+                },
                 onClick = {
-                    if (primaryPsHost != null) {
+                    if (isPsBgConnected || isPsBgConnecting) {
+                        onOpenPsHub()
+                    } else if (primaryPsHost != null) {
                         onConnectPsHost(primaryPsHost)
                     } else {
                         onOpenPsPairing(null)

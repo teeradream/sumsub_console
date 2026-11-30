@@ -2,10 +2,19 @@
 
 package com.metallic.chiaki.main
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
@@ -41,6 +50,7 @@ import com.metallic.chiaki.common.ext.viewModelFactory
 import com.metallic.chiaki.lib.ConnectInfo
 import com.metallic.chiaki.lib.DiscoveryHost
 import com.metallic.chiaki.stream.AppUpdater
+import com.metallic.chiaki.stream.PsBackgroundService
 import com.metallic.chiaki.stream.StreamActivity
 import com.metallic.chiaki.stream.TranslationCacheDb
 import com.metallic.chiaki.tibansub.ui.guide.HowToGuideScreen
@@ -49,6 +59,7 @@ import com.metallic.chiaki.tibansub.ui.pairing.PsGlassyPairingScreen
 import com.metallic.chiaki.tibansub.ui.presettings.AppUpdateUiState
 import com.metallic.chiaki.tibansub.ui.presettings.PreSettingsRepository
 import com.metallic.chiaki.tibansub.ui.presettings.PreSettingsScreen
+import com.metallic.chiaki.tibansub.ui.ps.PsCompanionHubScreen
 import com.metallic.chiaki.tibansub.ui.theme.*
 import com.metallic.chiaki.tibansub.ui.tvinstaller.TvInstallerScreen
 import com.metallic.chiaki.tibansub.ui.xbox.XboxConnectScreen
@@ -83,9 +94,15 @@ class MainActivity : AppCompatActivity() {
     private var activeGameIdState = mutableStateOf(TranslationCacheDb.ALL_GAMES_ID)
     private var pendingImportGameId: String = TranslationCacheDb.DEFAULT_GAME_ID
     private var updateUiState = mutableStateOf(AppUpdateUiState())
+    private var showPsHubState = mutableStateOf(false)
+    private var isIgnoringBatteryOptState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra("open_ps_hub", false) == true) {
+            showPsHubState.value = true
+        }
+        isIgnoringBatteryOptState.value = checkIsIgnoringBatteryOptimizations()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = AndroidColor.TRANSPARENT
         window.navigationBarColor = AndroidColor.TRANSPARENT
@@ -108,11 +125,14 @@ class MainActivity : AppCompatActivity() {
         setContent {
             TibanSubTheme {
                 val hosts by viewModel.displayHosts.observeAsState(emptyList())
+                val bgPsState by PsBackgroundService.state.collectAsState()
                 val tick by refreshSettingsTick
                 val cacheCount by cacheCountState
                 val gameCategories by gameCategoriesState
                 val activeGameId by activeGameIdState
                 val updateState by updateUiState
+                val showPsHubOverlay by showPsHubState
+                val isIgnoringBatteryOpt by isIgnoringBatteryOptState
 
                 var currentTab by remember { mutableStateOf(0) } // 0=Home, 1=TvInstaller, 2=Guide, 3=Settings
                 var psPairingHostIp by remember { mutableStateOf<String?>(null) }
@@ -130,9 +150,10 @@ class MainActivity : AppCompatActivity() {
                     else gameCategories.firstOrNull { it.gameId == activeGameId }?.gameName ?: "GTA VI"
                 }
 
-                BackHandler(enabled = showPsPairingOverlay || showXboxOverlay || currentTab != 0) {
+                BackHandler(enabled = showPsPairingOverlay || showPsHubOverlay || showXboxOverlay || currentTab != 0) {
                     when {
                         showPsPairingOverlay -> showPsPairingOverlay = false
+                        showPsHubOverlay -> showPsHubState.value = false
                         showXboxOverlay -> showXboxOverlay = false
                         else -> currentTab = 0
                     }
@@ -158,6 +179,46 @@ class MainActivity : AppCompatActivity() {
                                     onClose = { showPsPairingOverlay = false }
                                 )
                             }
+                            showPsHubOverlay -> {
+                                PsCompanionHubScreen(
+                                    bgState = bgPsState,
+                                    displayHosts = hosts,
+                                    settings = preSettings,
+                                    cacheSentenceCount = cacheCount,
+                                    gameCategories = gameCategories,
+                                    activeGameId = activeGameId,
+                                    isIgnoringBatteryOpt = isIgnoringBatteryOpt,
+                                    onUpdateSettings = { next ->
+                                        preSettings = next
+                                        preSettingsRepo.save(next)
+                                    },
+                                    onConnectBackgroundHost = { host ->
+                                        handlePsHostTriggered(host) { prefillIp, manualId ->
+                                            psPairingHostIp = prefillIp
+                                            psPairingManualId = manualId
+                                            showPsPairingOverlay = true
+                                        }
+                                    },
+                                    onWakePsHost = { host -> wakeupHost(host) },
+                                    onDeleteManualHost = { mHost -> viewModel.deleteManualHost(mHost.manualHost) },
+                                    onAddManualHostIp = { ip -> insertManualHostIp(ip) },
+                                    onOpenPsPairing = { ip ->
+                                        psPairingHostIp = ip
+                                        psPairingManualId = null
+                                        showPsPairingOverlay = true
+                                    },
+                                    onOpenRemoteMonitor = { openRemoteMonitorScreen() },
+                                    onTogglePauseAll = { paused -> PsBackgroundService.setTranslatingPaused(paused) },
+                                    onDisconnectPs = { PsBackgroundService.stopBackgroundSession(this@MainActivity) },
+                                    onSubmitLoginPin = { pin -> PsBackgroundService.submitLoginPin(pin) },
+                                    onSelectActiveGame = { gameId ->
+                                        selectActiveGameCategory(gameId)
+                                        PsBackgroundService.notifySettingsChanged()
+                                    },
+                                    onRequestIgnoreBatteryOpt = { requestIgnoreBatteryOptimizations() },
+                                    onBack = { showPsHubState.value = false }
+                                )
+                            }
                             showXboxOverlay -> {
                                 XboxConnectScreen(
                                     onLaunchXboxStream = { xboxCfg -> launchXboxStream(xboxCfg) },
@@ -172,6 +233,7 @@ class MainActivity : AppCompatActivity() {
                                 when (currentTab) {
                                     0 -> TibanHomeScreen(
                                         displayHosts = hosts,
+                                        bgPsState = bgPsState,
                                         xboxGamertag = xboxGamertag,
                                         cacheSentenceCount = cacheCount,
                                         activeGameLabel = activeGameLabel,
@@ -180,13 +242,17 @@ class MainActivity : AppCompatActivity() {
                                             preSettings = next
                                             preSettingsRepo.save(next)
                                         },
+                                        onOpenPsHub = { showPsHubState.value = true },
                                         onConnectPsHost = { host ->
+                                            showPsHubState.value = true
                                             handlePsHostTriggered(host) { prefillIp, manualId ->
                                                 psPairingHostIp = prefillIp
                                                 psPairingManualId = manualId
                                                 showPsPairingOverlay = true
                                             }
                                         },
+                                        onOpenRemoteMonitor = { openRemoteMonitorScreen() },
+                                        onDisconnectPs = { PsBackgroundService.stopBackgroundSession(this@MainActivity) },
                                         onWakePsHost = { host -> wakeupHost(host) },
                                         onDeleteManualHost = { mHost -> viewModel.deleteManualHost(mHost.manualHost) },
                                         onAddManualHostIp = { ip -> insertManualHostIp(ip) },
@@ -246,6 +312,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent?.getBooleanExtra("open_ps_hub", false) == true) {
+            showPsHubState.value = true
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         if (::viewModel.isInitialized) {
@@ -256,6 +329,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshSettingsTick.value++
+        isIgnoringBatteryOptState.value = checkIsIgnoringBatteryOptimizations()
         refreshCacheMetadata()
     }
 
@@ -388,6 +462,50 @@ class MainActivity : AppCompatActivity() {
             }, {})
     }
 
+    private fun checkIsIgnoringBatteryOptimizations(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                pm.isIgnoringBatteryOptimizations(packageName)
+            } else true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun requestIgnoreBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun ensureNotificationPermissionForForeground() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9120)
+            }
+        }
+    }
+
+    private fun openRemoteMonitorScreen() {
+        if (!PsBackgroundService.isSessionActive()) {
+            Toast.makeText(this, "กรุณาเชื่อมต่อเครื่อง PlayStation ก่อนครับ", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Intent(this, StreamActivity::class.java).also {
+            it.putExtra(StreamActivity.EXTRA_ATTACH_BACKGROUND_SERVICE, true)
+            startActivity(it)
+        }
+    }
+
     private fun handlePsHostTriggered(
         host: DisplayHost,
         onNeedPairing: (String?, Long?) -> Unit
@@ -395,6 +513,7 @@ class MainActivity : AppCompatActivity() {
         val registeredHost = host.registeredHost
         if (registeredHost != null) {
             fun connectNow() {
+                ensureNotificationPermissionForForeground()
                 viewModel.rememberConnectedHost(host.host, registeredHost.id)
                 AppStateBackupManager.autoBackupAsync(applicationContext)
                 val connectInfo = ConnectInfo(
@@ -404,10 +523,9 @@ class MainActivity : AppCompatActivity() {
                     registeredHost.rpKey,
                     Preferences(this).videoProfile
                 )
-                Intent(this, StreamActivity::class.java).also {
-                    it.putExtra(StreamActivity.EXTRA_CONNECT_INFO, connectInfo)
-                    startActivity(it)
-                }
+                val label = "${host.name ?: if (host.isPS5) "PS5" else "PS4"} (${host.host})"
+                PsBackgroundService.startBackgroundSession(this, connectInfo, label)
+                refreshSettingsTick.value++
             }
 
             if (host is DiscoveredDisplayHost && host.discoveredHost.state == DiscoveryHost.State.STANDBY) {

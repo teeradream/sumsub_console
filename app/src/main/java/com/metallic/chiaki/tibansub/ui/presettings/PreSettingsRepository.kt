@@ -3,29 +3,48 @@ package com.metallic.chiaki.tibansub.ui.presettings
 import android.content.Context
 import com.metallic.chiaki.common.AppStateBackupManager
 import com.metallic.chiaki.common.Preferences
+import com.metallic.chiaki.stream.PsBackgroundService
 import com.metallic.chiaki.stream.StreamActivity
 
 /**
  * Two-way synchronized state holder reading & writing the exact same SharedPreferences keys
- * ("ps_translator_crop" + default Chiaki Preferences) used by StreamActivity's 3-line (☰) menu.
+ * ("ps_translator_crop" + default Chiaki Preferences) used by PsBackgroundService,
+ * PsCompanionHubScreen, and StreamActivity's 3-line (☰) menu.
  */
 data class PreSettingsSnapshot(
     val subOverlayEnabled: Boolean = true,
     val subTextColorHex: String = "#00FF88",
+    val subSpeakerColorMode: String = "SAME", // SAME, CUSTOM, AUTO
+    val subSpeakerCustomColorHex: String = "#FFD700",
     val subFontSizeSp: Int = 26,
     val subPosition: String = "BOTTOM",
+    val subVerticalPercent: Int = 15,
     val subBgEnabled: Boolean = true,
     val subBgOpacity: Int = 80,
     val subHistoryLimit: Int = 3,
     val subHoldSeconds: Int = 10,
     val popupZonesMode: Boolean = false,
+    val popupLeftEnabled: Boolean = true,
+    val popupRightEnabled: Boolean = true,
+    val popupLeftVerticalPercent: Int = 8,
+    val popupRightVerticalPercent: Int = 8,
+    val popupHoldDurationMs: Long = 5000L,
+    val popupFilterHud: Boolean = true,
     val filterShortUi: Boolean = true,
     val ttsVoiceEnabled: Boolean = false,
     val geminiTtsEnabled: Boolean = true,
+    val skipSpeakerNameInTts: Boolean = true,
     val voiceGenderMode: String = "AUTO_AI",
     val speechSpeedRate: Float = 1.25f,
     val ttsQueueMode: String = "SMART_QUEUE",
-    val gameAudioMuted: Boolean = false,
+    val popupTtsEnabled: Boolean = true,
+    val popupTtsMode: String = "SMART_QUEUE",
+    val popupVoiceTone: String = "BRIGHT",
+    val popupVolume: Float = 0.75f,
+    val popupStereoPan: Boolean = false,
+    val popupChime: Boolean = true,
+    val gameAudioMuted: Boolean = true,
+    val autoMuteBgGameAudio: Boolean = true,
     val tvCastOverlayEnabled: Boolean = true,
     val localCacheEnabled: Boolean = true,
     val activeProvider: StreamActivity.TranslationProvider = StreamActivity.TranslationProvider.GOOGLE_FREE,
@@ -73,23 +92,43 @@ class PreSettingsRepository(private val context: Context) {
             else (cropPrefs.getString(modelPrefName(p), "")?.ifBlank { p.defaultModel } ?: p.defaultModel)
         }
 
+        val subPos = cropPrefs.getString("sub_position", "BOTTOM") ?: "BOTTOM"
+        val defVert = if (subPos == "CENTER") 50 else 15
+
         return PreSettingsSnapshot(
             subOverlayEnabled = cropPrefs.getBoolean("sub_overlay_enabled", true),
             subTextColorHex = cropPrefs.getString("sub_text_color", "#00FF88") ?: "#00FF88",
+            subSpeakerColorMode = cropPrefs.getString("sub_speaker_color_mode", "SAME") ?: "SAME",
+            subSpeakerCustomColorHex = cropPrefs.getString("sub_speaker_custom_color", "#FFD700") ?: "#FFD700",
             subFontSizeSp = cropPrefs.getInt("sub_font_size_sp", 26).coerceIn(10, 80),
-            subPosition = cropPrefs.getString("sub_position", "BOTTOM") ?: "BOTTOM",
+            subPosition = subPos,
+            subVerticalPercent = cropPrefs.getInt("sub_vertical_percent", defVert).coerceIn(0, 100),
             subBgEnabled = cropPrefs.getBoolean("sub_bg_enabled", true),
             subBgOpacity = cropPrefs.getInt("sub_bg_opacity", 80).coerceIn(0, 100),
             subHistoryLimit = cropPrefs.getInt("sub_history_limit", 3).coerceIn(1, 3),
             subHoldSeconds = cropPrefs.getInt("sub_hold_seconds", 10).coerceIn(0, 20),
             popupZonesMode = cropPrefs.getBoolean("popup_zones_mode", false),
+            popupLeftEnabled = cropPrefs.getBoolean("popup_left_enabled", true),
+            popupRightEnabled = cropPrefs.getBoolean("popup_right_enabled", true),
+            popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100),
+            popupRightVerticalPercent = cropPrefs.getInt("popup_right_vertical_percent", 8).coerceIn(0, 100),
+            popupHoldDurationMs = cropPrefs.getLong("popup_hold_duration_ms", 5000L),
+            popupFilterHud = cropPrefs.getBoolean("popup_filter_hud", true),
             filterShortUi = cropPrefs.getBoolean("filter_short_ui", true),
             ttsVoiceEnabled = cropPrefs.getBoolean("tts_voice_enabled", false),
             geminiTtsEnabled = cropPrefs.getBoolean("gemini_tts_enabled", true),
+            skipSpeakerNameInTts = cropPrefs.getBoolean("skip_speaker_name_tts", true),
             voiceGenderMode = cropPrefs.getString("voice_gender_mode", "AUTO_AI") ?: "AUTO_AI",
             speechSpeedRate = cropPrefs.getFloat("speech_speed_rate", 1.25f),
             ttsQueueMode = cropPrefs.getString("tts_queue_mode", "SMART_QUEUE") ?: "SMART_QUEUE",
-            gameAudioMuted = cropPrefs.getBoolean("game_audio_muted", false),
+            popupTtsEnabled = cropPrefs.getBoolean("popup_tts_enabled", true),
+            popupTtsMode = cropPrefs.getString("popup_tts_mode", "SMART_QUEUE") ?: "SMART_QUEUE",
+            popupVoiceTone = cropPrefs.getString("popup_voice_tone", "BRIGHT") ?: "BRIGHT",
+            popupVolume = cropPrefs.getFloat("popup_volume", 0.75f).coerceIn(0.30f, 1.0f),
+            popupStereoPan = cropPrefs.getBoolean("popup_stereo_pan", false),
+            popupChime = cropPrefs.getBoolean("popup_chime", true),
+            gameAudioMuted = cropPrefs.getBoolean("game_audio_muted", true),
+            autoMuteBgGameAudio = cropPrefs.getBoolean("auto_mute_bg_game_audio", true),
             tvCastOverlayEnabled = cropPrefs.getBoolean("tv_cast_overlay_enabled", true),
             localCacheEnabled = cropPrefs.getBoolean("local_cache_enabled", true),
             activeProvider = provider,
@@ -105,25 +144,41 @@ class PreSettingsRepository(private val context: Context) {
         )
     }
 
-    fun save(snapshot: PreSettingsSnapshot) {
+    fun save(snapshot: PreSettingsSnapshot, notifyBackgroundService: Boolean = true) {
         val ed = cropPrefs.edit()
             .putBoolean("sub_overlay_enabled", snapshot.subOverlayEnabled)
             .putString("sub_text_color", snapshot.subTextColorHex)
+            .putString("sub_speaker_color_mode", snapshot.subSpeakerColorMode)
+            .putString("sub_speaker_custom_color", snapshot.subSpeakerCustomColorHex)
             .putInt("sub_font_size_sp", snapshot.subFontSizeSp.coerceIn(10, 80))
             .putString("sub_position", snapshot.subPosition)
-            .putInt("sub_vertical_percent", if (snapshot.subPosition == "CENTER") 50 else 15)
+            .putInt("sub_vertical_percent", snapshot.subVerticalPercent.coerceIn(0, 100))
             .putBoolean("sub_bg_enabled", snapshot.subBgEnabled)
             .putInt("sub_bg_opacity", snapshot.subBgOpacity.coerceIn(0, 100))
             .putInt("sub_history_limit", snapshot.subHistoryLimit.coerceIn(1, 3))
             .putInt("sub_hold_seconds", snapshot.subHoldSeconds.coerceIn(0, 20))
             .putBoolean("popup_zones_mode", snapshot.popupZonesMode)
+            .putBoolean("popup_left_enabled", snapshot.popupLeftEnabled)
+            .putBoolean("popup_right_enabled", snapshot.popupRightEnabled)
+            .putInt("popup_left_vertical_percent", snapshot.popupLeftVerticalPercent.coerceIn(0, 100))
+            .putInt("popup_right_vertical_percent", snapshot.popupRightVerticalPercent.coerceIn(0, 100))
+            .putLong("popup_hold_duration_ms", snapshot.popupHoldDurationMs)
+            .putBoolean("popup_filter_hud", snapshot.popupFilterHud)
             .putBoolean("filter_short_ui", snapshot.filterShortUi)
             .putBoolean("tts_voice_enabled", snapshot.ttsVoiceEnabled)
             .putBoolean("gemini_tts_enabled", snapshot.geminiTtsEnabled)
+            .putBoolean("skip_speaker_name_tts", snapshot.skipSpeakerNameInTts)
             .putString("voice_gender_mode", snapshot.voiceGenderMode)
             .putFloat("speech_speed_rate", snapshot.speechSpeedRate)
             .putString("tts_queue_mode", snapshot.ttsQueueMode)
+            .putBoolean("popup_tts_enabled", snapshot.popupTtsEnabled)
+            .putString("popup_tts_mode", snapshot.popupTtsMode)
+            .putString("popup_voice_tone", snapshot.popupVoiceTone)
+            .putFloat("popup_volume", snapshot.popupVolume.coerceIn(0.30f, 1.0f))
+            .putBoolean("popup_stereo_pan", snapshot.popupStereoPan)
+            .putBoolean("popup_chime", snapshot.popupChime)
             .putBoolean("game_audio_muted", snapshot.gameAudioMuted)
+            .putBoolean("auto_mute_bg_game_audio", snapshot.autoMuteBgGameAudio)
             .putBoolean("tv_cast_overlay_enabled", snapshot.tvCastOverlayEnabled)
             .putBoolean("local_cache_enabled", snapshot.localCacheEnabled)
             .putString("translation_provider", snapshot.activeProvider.name)
@@ -145,6 +200,9 @@ class PreSettingsRepository(private val context: Context) {
         streamPrefs.codec = snapshot.codec
         streamPrefs.onScreenControlsEnabled = snapshot.onScreenControls
 
+        if (notifyBackgroundService) {
+            PsBackgroundService.notifySettingsChanged()
+        }
         AppStateBackupManager.autoBackupAsync(context)
     }
 }

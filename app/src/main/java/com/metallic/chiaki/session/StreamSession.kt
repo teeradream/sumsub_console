@@ -100,7 +100,17 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		}
 	}
 
-	fun attachToSurfaceView(surfaceView: SurfaceView)
+	fun setOutputSurface(newSurface: Surface?)
+	{
+		this.surface = newSurface
+		try {
+			session?.setSurface(newSurface)
+		} catch (e: Exception) {
+			Log.w("StreamSession", "setOutputSurface failed: ${e.message}")
+		}
+	}
+
+	fun attachToSurfaceView(surfaceView: SurfaceView, onSurfaceDestroyedFallback: (() -> Unit)? = null)
 	{
 		surfaceView.holder.addCallback(object: SurfaceHolder.Callback {
 			override fun surfaceCreated(holder: SurfaceHolder) { }
@@ -114,8 +124,12 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 
 			override fun surfaceDestroyed(holder: SurfaceHolder)
 			{
-				this@StreamSession.surface = null
-				session?.setSurface(null)
+				if (onSurfaceDestroyedFallback != null) {
+					onSurfaceDestroyedFallback.invoke()
+				} else {
+					this@StreamSession.surface = null
+					session?.setSurface(null)
+				}
 			}
 		})
 	}

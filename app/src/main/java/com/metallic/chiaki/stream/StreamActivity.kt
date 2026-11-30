@@ -64,6 +64,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	{
 		const val EXTRA_CONNECT_INFO = "connect_info"
 		const val EXTRA_XBOX_SESSION = "xbox_session_config"
+		const val EXTRA_ATTACH_BACKGROUND_SERVICE = "attach_background_service"
 		private const val MIN_SUB_FONT_SIZE = 10
 		private const val MAX_SUB_FONT_SIZE = 80
 		private const val REQUEST_CODE_IMPORT_CACHE_DB = 9042
@@ -73,6 +74,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	private var viewModel: StreamViewModel? = null
 	private var xboxBridge: com.metallic.chiaki.tibansub.xbox.XboxWebRtcBridge? = null
 	private var isXboxStreamMode: Boolean = false
+	private var isBackgroundAttachedMode: Boolean = false
+	private var isRenderingFromBackgroundState: Boolean = false
 	private lateinit var binding: ActivityStreamBinding
 
 	private val uiVisibilityHandler = Handler(Looper.getMainLooper())
@@ -355,14 +358,22 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 		val connectInfo = intent.getParcelableExtra<ConnectInfo>(EXTRA_CONNECT_INFO)
 		val xboxConfig = intent.getParcelableExtra<com.metallic.chiaki.tibansub.xbox.XboxSessionLaunchConfig>(EXTRA_XBOX_SESSION)
-		if(connectInfo == null && xboxConfig == null)
-		{
+		val attachBg = intent.getBooleanExtra(EXTRA_ATTACH_BACKGROUND_SERVICE, false)
+		if (attachBg) {
+			if (!PsBackgroundService.isSessionActive()) {
+				finish()
+				return
+			}
+			isBackgroundAttachedMode = true
+			isXboxStreamMode = false
+		} else if (connectInfo == null && xboxConfig == null) {
 			finish()
 			return
+		} else {
+			isXboxStreamMode = (xboxConfig != null)
 		}
-		isXboxStreamMode = (xboxConfig != null)
 
-		if (connectInfo != null) {
+		if (!isBackgroundAttachedMode && connectInfo != null) {
 			val vm = ViewModelProvider(this, viewModelFactory {
 				StreamViewModel(application, connectInfo)
 			})[StreamViewModel::class.java]
@@ -374,11 +385,13 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		setContentView(binding.root)
 		window.decorView.setOnSystemUiVisibilityChangeListener(this)
 
-		tts = TextToSpeech(this, this)
-		popupTts = TextToSpeech(this) { status ->
-			if (status == TextToSpeech.SUCCESS) {
-				isPopupTtsReady = true
-				popupTts?.language = Locale("th", "TH")
+		if (!isBackgroundAttachedMode) {
+			tts = TextToSpeech(this, this)
+			popupTts = TextToSpeech(this) { status ->
+				if (status == TextToSpeech.SUCCESS) {
+					isPopupTtsReady = true
+					popupTts?.language = Locale("th", "TH")
+				}
 			}
 		}
 
@@ -552,6 +565,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		isAudioMuted = cropPrefs.getBoolean("game_audio_muted", false)
 		viewModel?.session?.isAudioMuted = isAudioMuted
 		xboxBridge?.setAudioMuted(isAudioMuted)
+		if (isBackgroundAttachedMode) {
+			PsBackgroundService.setGameAudioMuted(isAudioMuted)
+		}
 		if (isAudioMuted) {
 			binding.btnMuteAudio.text = "เปิดเสียงเกมมือถือ"
 			binding.btnMuteAudio.setIconResource(R.drawable.ic_volume_off)
@@ -566,6 +582,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			viewModel?.session?.isAudioMuted = isAudioMuted
 			xboxBridge?.setAudioMuted(isAudioMuted)
 			cropPrefs.edit().putBoolean("game_audio_muted", isAudioMuted).apply()
+			if (isBackgroundAttachedMode) {
+				PsBackgroundService.setGameAudioMuted(isAudioMuted)
+			}
 			if (isAudioMuted) {
 				binding.btnMuteAudio.text = "เปิดเสียงเกมมือถือ"
 				binding.btnMuteAudio.setIconResource(R.drawable.ic_volume_off)
@@ -609,8 +628,15 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			adjustStreamViewAspect()
 		}
 
-		// Display streaming via SurfaceView (PS5/PS4 libchiaki) OR XboxWebRtcBridge (Xbox Series X|S / One)
-		if (isXboxStreamMode && xboxConfig != null) {
+		// Display streaming via SurfaceView (PS5/PS4 libchiaki / Background Service) OR XboxWebRtcBridge
+		if (isBackgroundAttachedMode) {
+			binding.progressBar.visibility = View.GONE
+			PsBackgroundService.activeInstance?.attachMonitorSurface(binding.surfaceView) {
+				::binding.isInitialized && (binding.cropEditorOverlay.isVisible || binding.menuPanelContainer.isVisible)
+			}
+			PsBackgroundService.activeInstance?.streamInput?.observe(this)
+			observeBackgroundServiceState()
+		} else if (isXboxStreamMode && xboxConfig != null) {
 			binding.surfaceView.visibility = View.GONE
 			binding.progressBar.visibility = View.VISIBLE
 			val bridge = com.metallic.chiaki.tibansub.xbox.XboxWebRtcBridge(
@@ -640,7 +666,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		}
 		adjustStreamViewAspect()
 
-		// Start periodic OCR capture loop
+		// Start periodic OCR capture loop (only when not attached to PsBackgroundService)
 		setupPopupAudioControls()
 		setupTopQuickDrawer()
 		setupNoteTranslationFeature()
@@ -648,8 +674,57 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		updateQuickDrawerUI()
 		updateGeminiApiStatusUI()
 		applyViceCityThemeAndFont()
-		uiVisibilityHandler.postDelayed(captureRunnable, 1500)
+		if (!isBackgroundAttachedMode) {
+			uiVisibilityHandler.postDelayed(captureRunnable, 1500)
+		}
 		resetMenuButtonTimer()
+	}
+
+	private fun observeBackgroundServiceState() {
+		ocrScope.launch {
+			PsBackgroundService.state.collect { bg ->
+				if (isFinishing || isDestroyed) return@collect
+				if (bg.status == PsConnectionStatus.IDLE || bg.status == PsConnectionStatus.ERROR) {
+					finish()
+					return@collect
+				}
+				val ov = bg.overlay
+				updateTvCastStatusUI(ov.connectedTvName)
+
+				isRenderingFromBackgroundState = true
+				try {
+					subtitleHistory.clear()
+					subtitleHistory.addAll(ov.subtitles)
+					renderSubtitles()
+				} finally {
+					isRenderingFromBackgroundState = false
+				}
+
+				lastPopupLeftThai = ov.popupLeftThai
+				isPopupLeftVisible = ov.popupLeftVisible
+				binding.tvPopupLeftText.text = ov.popupLeftThai
+				binding.tvPurePopupLeftText.text = ov.popupLeftThai
+				binding.popupLeftCard.isVisible = ov.popupLeftVisible && !isTextOnlyMode
+				binding.purePopupLeftCard.isVisible = ov.popupLeftVisible && isTextOnlyMode
+
+				lastPopupRightThai = ov.popupRightThai
+				isPopupRightVisible = ov.popupRightVisible
+				val avatarChar = ov.popupRightSender.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+				binding.tvPopupRightAvatar.text = avatarChar
+				binding.tvPurePopupRightAvatar.text = avatarChar
+				binding.tvPopupRightSender.text = ov.popupRightSender
+				binding.tvPurePopupRightSender.text = ov.popupRightSender
+				binding.tvPopupRightText.text = ov.popupRightBody
+				binding.tvPurePopupRightText.text = ov.popupRightBody
+				binding.popupRightCard.isVisible = ov.popupRightVisible && !isTextOnlyMode
+				binding.purePopupRightCard.isVisible = ov.popupRightVisible && isTextOnlyMode
+
+				lastNoteThai = ov.noteThai
+				lastNoteEnglish = ov.noteEnglish
+				binding.tvNoteTranslatedText.text = ov.noteThai
+				binding.noteTranslationCard.isVisible = ov.noteVisible
+			}
+		}
 	}
 
 	private fun applyViceCityThemeAndFont() {
@@ -985,10 +1060,18 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 					currentSubVerticalPercent = progress.coerceIn(0, 100)
 					currentSubPosition = if (currentSubVerticalPercent >= 40) "CENTER" else "BOTTOM"
 					updateSubPositionLabel()
-					if (subtitleHistory.isEmpty()) {
-						subtitleHistory.add(SubtitleHistoryItem("Subtitle position preview", "ตัวอย่างตำแหน่งซับไตเติ้ล"))
+					if (isBackgroundAttachedMode) {
+						cropPrefs.edit()
+							.putInt("sub_vertical_percent", currentSubVerticalPercent)
+							.putString("sub_position", currentSubPosition)
+							.apply()
+						PsBackgroundService.previewMainSubVertical(currentSubVerticalPercent)
+					} else {
+						if (subtitleHistory.isEmpty()) {
+							subtitleHistory.add(SubtitleHistoryItem("Subtitle position preview", "ตัวอย่างตำแหน่งซับไตเติ้ล"))
+						}
+						scheduleMainSubtitleAutoHide()
 					}
-					scheduleMainSubtitleAutoHide()
 					applySubtitleStyles()
 				}
 			}
@@ -1513,10 +1596,10 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			}
 		}
 
-		// Samsung TV Overlay Cast Server (Port 8791)
+		// Samsung TV Overlay Cast Server (Port 8791) — skip creating duplicate if owned by PsBackgroundService
 		isTvCastEnabled = cropPrefs.getBoolean("tv_cast_overlay_enabled", true)
 		binding.switchTvCastOverlay.isChecked = isTvCastEnabled
-		if (tvOverlayServer == null) {
+		if (!isBackgroundAttachedMode && tvOverlayServer == null) {
 			tvOverlayServer = TvOverlayServer(applicationContext) { tvName ->
 				uiVisibilityHandler.post {
 					if (!isDestroyed && !isFinishing) {
@@ -1600,6 +1683,12 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	}
 
 	private fun syncTvOverlayState() {
+		if (isBackgroundAttachedMode) {
+			if (!isRenderingFromBackgroundState) {
+				PsBackgroundService.notifySettingsChanged()
+			}
+			return
+		}
 		val server = tvOverlayServer ?: return
 		val showLeft = isPopupZonesMode && isPopupLeftEnabled && isPopupLeftVisible && lastPopupLeftThai.isNotEmpty()
 		val showRight = isPopupZonesMode && isPopupRightEnabled && isPopupRightVisible && lastPopupRightThai.isNotEmpty()
@@ -2333,6 +2422,21 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	}
 
 	private fun captureAndTranslateNote() {
+		if (isBackgroundAttachedMode) {
+			if (isScanningNote) return
+			isScanningNote = true
+			binding.btnScanNoteFloat.alpha = 0.45f
+			PsBackgroundService.activeInstance?.captureOneShotNoteFromMonitor { res ->
+				uiVisibilityHandler.post {
+					isScanningNote = false
+					binding.btnScanNoteFloat.alpha = 1.0f
+					if (res.isNullOrBlank() && !isFinishing && !isDestroyed) {
+						Toast.makeText(this, "ไม่พบข้อความในกรอบสีฟ้า", Toast.LENGTH_SHORT).show()
+					}
+				}
+			}
+			return
+		}
 		if (!isXboxStreamMode) {
 			val surfaceView = binding.surfaceView
 			if (surfaceView.holder?.surface?.isValid != true || surfaceView.width <= 100 || surfaceView.height <= 100) {
@@ -2726,7 +2830,17 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				popupLeftVerticalPercent = progress.coerceIn(0, 100)
 				binding.tvPopupLeftPosLabel.text = "ตำแหน่งกล่องซ้าย (ขึ้น–ลง): $popupLeftVerticalPercent%"
 				applyPopupVerticalPositions()
-				syncTvOverlayState()
+				if (isBackgroundAttachedMode) {
+					cropPrefs.edit().putInt("popup_left_vertical_percent", popupLeftVerticalPercent).apply()
+					PsBackgroundService.previewPopupVertical(PopupSide.LEFT, popupLeftVerticalPercent)
+				} else {
+					if (!isPopupLeftVisible || lastPopupLeftThai.isEmpty()) {
+						lastPopupLeftThai = "ตัวอย่างตำแหน่งกล่องซ้าย (ขึ้น–ลง: $popupLeftVerticalPercent%)"
+						showPopupCard(PopupSide.LEFT, lastPopupLeftThai)
+					} else {
+						syncTvOverlayState()
+					}
+				}
 			}
 			override fun onStartTrackingTouch(seekBar: SeekBar?) {}
 			override fun onStopTrackingTouch(seekBar: SeekBar?) {
@@ -2742,7 +2856,17 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				popupRightVerticalPercent = progress.coerceIn(0, 100)
 				binding.tvPopupRightPosLabel.text = "ตำแหน่งกล่องขวา (ขึ้น–ลง): $popupRightVerticalPercent%"
 				applyPopupVerticalPositions()
-				syncTvOverlayState()
+				if (isBackgroundAttachedMode) {
+					cropPrefs.edit().putInt("popup_right_vertical_percent", popupRightVerticalPercent).apply()
+					PsBackgroundService.previewPopupVertical(PopupSide.RIGHT, popupRightVerticalPercent)
+				} else {
+					if (!isPopupRightVisible || lastPopupRightThai.isEmpty()) {
+						lastPopupRightThai = "SUMSUB: ตัวอย่างตำแหน่งกล่องขวา (ขึ้น–ลง: $popupRightVerticalPercent%)"
+						showPopupCard(PopupSide.RIGHT, lastPopupRightThai)
+					} else {
+						syncTvOverlayState()
+					}
+				}
 			}
 			override fun onStartTrackingTouch(seekBar: SeekBar?) {}
 			override fun onStopTrackingTouch(seekBar: SeekBar?) {
@@ -4633,14 +4757,22 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	override fun onStart()
 	{
 		super.onStart()
-		viewModel?.session?.resume()
+		if (!isBackgroundAttachedMode) {
+			viewModel?.session?.resume()
+		}
 	}
 
 	override fun onResume()
 	{
 		super.onResume()
 		hideSystemUI()
-		viewModel?.session?.resume()
+		if (isBackgroundAttachedMode) {
+			PsBackgroundService.activeInstance?.attachMonitorSurface(binding.surfaceView) {
+				::binding.isInitialized && (binding.cropEditorOverlay.isVisible || binding.menuPanelContainer.isVisible)
+			}
+		} else {
+			viewModel?.session?.resume()
+		}
 	}
 
 	override fun onPause()
@@ -4648,7 +4780,12 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		super.onPause()
 		// Persist a fresh snapshot of all settings + PS5 hosts whenever leaving the stream
 		com.metallic.chiaki.common.AppStateBackupManager.autoBackupAsync(applicationContext)
-		if (!isInMultiWindowMode && !isChangingConfigurations) {
+		if (isBackgroundAttachedMode) {
+			PsBackgroundService.notifySettingsChanged()
+			if (!isInMultiWindowMode && !isChangingConfigurations) {
+				PsBackgroundService.activeInstance?.detachMonitorSurface(binding.surfaceView)
+			}
+		} else if (!isInMultiWindowMode && !isChangingConfigurations) {
 			viewModel?.session?.pause()
 		}
 	}
@@ -4656,7 +4793,11 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	override fun onStop()
 	{
 		super.onStop()
-		if (!isChangingConfigurations) {
+		if (isBackgroundAttachedMode) {
+			if (!isChangingConfigurations) {
+				PsBackgroundService.activeInstance?.detachMonitorSurface(binding.surfaceView)
+			}
+		} else if (!isChangingConfigurations) {
 			wasStreamConnected = false
 			clearAllLiveSubtitlesAndSyncTv()
 			viewModel?.session?.pause()
@@ -4682,9 +4823,13 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		uiVisibilityHandler.removeCallbacks(hidePopupLeftRunnable)
 		uiVisibilityHandler.removeCallbacks(hidePopupRightRunnable)
 		uiVisibilityHandler.removeCallbacks(autoHideSubtitleRunnable)
-		tvOverlayServer?.clearOverlayState()
-		tvOverlayServer?.stop()
-		tvOverlayServer = null
+		if (isBackgroundAttachedMode) {
+			PsBackgroundService.activeInstance?.detachMonitorSurface(binding.surfaceView)
+		} else {
+			tvOverlayServer?.clearOverlayState()
+			tvOverlayServer?.stop()
+			tvOverlayServer = null
+		}
 		activeUtterances.clear()
 		pendingSmartPopupSpeech = null
 		stopGeminiAudioPlayback()
