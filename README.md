@@ -17,10 +17,10 @@
 
 | ไฟล์ดาวน์โหลด | สำหรับอุปกรณ์ | คำอธิบาย |
 | :--- | :--- | :--- |
-| **[ดาวน์โหลด SUMSUB.apk (ไฟล์หลัก — แนะนำ)](https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB.apk)** | **มือถือ / แท็บเล็ต Android** | แอปหลักสำหรับเชื่อมต่อ PS5/PS4/Xbox แปลซับสด พากย์ไทย และยิงติดตั้งแอปเข้าทีวี Samsung / Android TV ได้ในคลิกเดียว |
-| **[ดาวน์โหลด SUMSUB-Android-TV.apk](https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB-Android-TV.apk)** | **Android TV / Google TV** | แอปฝั่งทีวีสำหรับแสดงซับไทย 4K บนจอทีวี (สามารถกดส่งติดตั้งจากมือถือในแท็บ `ติดตั้งทีวี` ได้เลยโดยไม่ต้องโหลดแยก) |
-| **[ดาวน์โหลด SUMSUB-Samsung-TV.wgt](https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB-Samsung-TV.wgt)** | **Samsung Smart TV (Tizen)** | แอปฝั่งทีวี Samsung (ปกติไม่ต้องโหลดแยก แอปมือถือจะออกใบรับรองและติดตั้งเข้าทีวีให้โดยอัตโนมัติ) |
-| **[ดูเวอร์ชันทั้งหมด (GitHub Releases)](https://github.com/teeradream/tibansub_console/releases)** | ทุกอุปกรณ์ | รวมไฟล์ติดตั้งและประวัติการอัปเดตย้อนหลังทั้งหมด |
+| **[ดาวน์โหลด SUMSUB.apk (ไฟล์หลัก — แนะนำ)](https://github.com/teeradream/sumsub_console/releases/latest/download/SUMSUB.apk)** | **มือถือ / แท็บเล็ต Android** | แอปหลักสำหรับเชื่อมต่อ PS5/PS4/Xbox แปลซับสด พากย์ไทย และยิงติดตั้งแอปเข้าทีวี Samsung / Android TV ได้ในคลิกเดียว |
+| **[ดาวน์โหลด SUMSUB-Android-TV.apk](https://github.com/teeradream/sumsub_console/releases/latest/download/SUMSUB-Android-TV.apk)** | **Android TV / Google TV** | แอปฝั่งทีวีสำหรับแสดงซับไทย 4K บนจอทีวี (สามารถกดส่งติดตั้งจากมือถือในแท็บ `ติดตั้งทีวี` ได้เลยโดยไม่ต้องโหลดแยก) |
+| **[ดาวน์โหลด SUMSUB-Samsung-TV.wgt](https://github.com/teeradream/sumsub_console/releases/latest/download/SUMSUB-Samsung-TV.wgt)** | **Samsung Smart TV (Tizen)** | แอปฝั่งทีวี Samsung (ปกติไม่ต้องโหลดแยก แอปมือถือจะออกใบรับรองและติดตั้งเข้าทีวีให้โดยอัตโนมัติ) |
+| **[ดูเวอร์ชันทั้งหมด (GitHub Releases)](https://github.com/teeradream/sumsub_console/releases)** | ทุกอุปกรณ์ | รวมไฟล์ติดตั้งและประวัติการอัปเดตย้อนหลังทั้งหมด |
 
 > **หมายเหตุการอัปเดต:** เมื่อมีเวอร์ชันใหม่ สามารถกดปุ่ม **เช็กอัปเดต** ในหน้า `ตั้งค่า` เพื่ออัปเดตทับได้ทันที ข้อมูลการจับคู่ PS5, API Key และตั้งค่าทั้งหมดจะอยู่ครบ 100% และไม่จำเป็นต้องติดตั้งแอปบนทีวีใหม่
 

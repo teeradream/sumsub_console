@@ -735,28 +735,22 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
         engineScope.launch {
             try {
-                val cachedEntry = if (isLocalCacheEnabled) {
-                    withContext(Dispatchers.IO) {
-                        translationCacheDb.getWithSpeaker("ai_sub", text)
-                            ?: translationCacheDb.getWithSpeaker("free_sub", text)
-                    }
-                } else null
-
-                val englishForTranslate = cachedEntry?.second ?: text
-                val thai = if (cachedEntry != null) {
-                    cachedEntry.first
-                } else {
-                    translateToThai(englishForTranslate, isPopup = false)
-                }
+                val englishForTranslate = if (isSkipSpeakerNameInTts) stripSpeakerPrefix(text) else text
+                val rawThai = translateToThai(englishForTranslate, isPopup = false)
+                val thai = if (isSkipSpeakerNameInTts) stripSpeakerPrefix(rawThai) else rawThai
 
                 if (thai.isNotEmpty() && !isDestroyed && !isTranslatingPaused) {
-                    if (isSimilarThai(thai, lastTranslatedThai)) {
-                        lastTranslatedEnglish = englishForTranslate
+                    val isDupThai = isSimilarThai(thai, lastTranslatedThai) ||
+                        subtitleHistory.take(2).any { isSimilarThai(thai, it.thai) }
+                    if (isDupThai) {
+                        lastTranslatedEnglish = text
                         return@launch
                     }
                     previewMainSubText = null
                     mainHandler.removeCallbacks(clearMainPreviewRunnable)
-                    lastTranslatedEnglish = englishForTranslate
+                    if (thai != englishForTranslate) {
+                        lastTranslatedEnglish = text
+                    }
                     lastTranslatedThai = thai
                     subtitleHistory.add(0, StreamActivity.SubtitleHistoryItem(englishForTranslate, thai))
                     while (subtitleHistory.size > 3) {
@@ -1194,7 +1188,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("Content-Type", "application/json")
             if (provider == StreamActivity.TranslationProvider.OPENROUTER) {
-                setRequestProperty("HTTP-Referer", "https://github.com/teeradream/tibansub_console")
+                setRequestProperty("HTTP-Referer", "https://github.com/teeradream/sumsub_console")
                 setRequestProperty("X-Title", "SUMSUB")
             }
             connectTimeout = 3500
@@ -1503,7 +1497,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     }
 
     private fun speakPopupWithLocalTts(side: StreamActivity.PopupSide, thaiText: String, now: Long) {
-        val engine = if (isPopupTtsReady && popupTts != null) popupTts else tts ?: return
+        val engine = (if (isPopupTtsReady && popupTts != null) popupTts else tts) ?: return
         val pitch = when (popupVoiceTone) {
             StreamActivity.PopupVoiceTone.BRIGHT -> 1.24f
             StreamActivity.PopupVoiceTone.DEEP -> 0.78f

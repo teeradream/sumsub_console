@@ -719,10 +719,23 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				binding.popupRightCard.isVisible = ov.popupRightVisible && !isTextOnlyMode
 				binding.purePopupRightCard.isVisible = ov.popupRightVisible && isTextOnlyMode
 
-				lastNoteThai = ov.noteThai
-				lastNoteEnglish = ov.noteEnglish
-				binding.tvNoteTranslatedText.text = ov.noteThai
-				binding.noteTranslationCard.isVisible = ov.noteVisible
+				if (ov.noteVisible && ov.noteThai.isNotEmpty() && ov.noteThai != lastNoteThai) {
+					lastNoteThai = ov.noteThai
+					lastNoteEnglish = ov.noteEnglish
+					binding.notePositionalCanvas.removeAllViews()
+					val tv = TextView(this@StreamActivity).apply {
+						text = ov.noteThai
+						setTextColor(Color.WHITE)
+						textSize = 15f
+						setPadding(dpToPx(6), dpToPx(4), dpToPx(6), dpToPx(4))
+					}
+					binding.notePositionalCanvas.addView(tv)
+					binding.noteTranslationCard.isVisible = true
+				} else if (!ov.noteVisible) {
+					lastNoteThai = ""
+					lastNoteEnglish = ""
+					binding.noteTranslationCard.isVisible = false
+				}
 			}
 		}
 	}

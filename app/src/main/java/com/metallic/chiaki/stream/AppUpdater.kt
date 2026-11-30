@@ -21,9 +21,9 @@ import java.net.URL
  *    with live progress, and launches the Android Package Installer via FileProvider.
  */
 object AppUpdater {
-	private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/teeradream/tibansub_console/releases/latest"
-	private const val DIRECT_APK_DOWNLOAD_URL = "https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB.apk"
-	private const val CLOUD_TSV_URL = "https://raw.githubusercontent.com/teeradream/tibansub_console/main/app/src/main/assets/preload_gta6_cache.tsv"
+	private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/teeradream/sumsub_console/releases/latest"
+	private const val DIRECT_APK_DOWNLOAD_URL = "https://github.com/teeradream/sumsub_console/releases/latest/download/SUMSUB.apk"
+	private const val CLOUD_TSV_URL = "https://raw.githubusercontent.com/teeradream/sumsub_console/main/app/src/main/assets/preload_gta6_cache.tsv"
 
 	data class ReleaseInfo(
 		val tagName: String,

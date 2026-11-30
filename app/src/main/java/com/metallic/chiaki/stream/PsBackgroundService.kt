@@ -289,7 +289,7 @@ class PsBackgroundService : Service() {
             status = PsConnectionStatus.CONNECTING,
             consoleName = consoleName,
             consoleHost = connectInfo.host,
-            isPs5 = connectInfo.isPS5,
+            isPs5 = connectInfo.ps5,
             errorMessage = null,
             pinIncorrect = false,
             isGameAudioMuted = isGameAudioMuted,
