@@ -147,6 +147,14 @@ class PsBackgroundService : Service() {
         fun previewPopupVertical(side: StreamActivity.PopupSide, percent: Int) {
             activeInstance?.engine?.previewPopupVerticalPosition(side, percent)
         }
+
+        fun previewPopupStyle(side: StreamActivity.PopupSide, verticalPercent: Int? = null, fontSizeSp: Int? = null) {
+            activeInstance?.engine?.previewPopupStyle(side, verticalPercent, fontSizeSp)
+        }
+
+        fun notifyCropBoxChanged() {
+            activeInstance?.engine?.resetPopupCacheAfterCropChange()
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -267,9 +275,9 @@ class PsBackgroundService : Service() {
             }
         }
 
-        // Initialize offscreen EGL SurfaceTexture grabber sized to the stream profile (capped at 1280x720 for fast glReadPixels)
-        val grabW = if (connectInfo.videoProfile.width >= 1280) 1280 else connectInfo.videoProfile.width.coerceAtLeast(640)
-        val grabH = if (connectInfo.videoProfile.height >= 720) 720 else connectInfo.videoProfile.height.coerceAtLeast(360)
+        // Grab at stream resolution (up to 1920x1080) so small top-left tutorial popups stay razor-sharp for OCR
+        val grabW = connectInfo.videoProfile.width.coerceIn(640, 1920)
+        val grabH = connectInfo.videoProfile.height.coerceIn(360, 1080)
         val grabber = OffscreenGlFrameGrabber(grabW, grabH)
         offscreenGrabber = grabber
 

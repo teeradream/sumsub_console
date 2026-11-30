@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://github.com/teeradream/tibansub" version="2.0.0" viewmodes="maximized">
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://github.com/teeradream/tibansub" version="2.0.1" viewmodes="maximized">
     <tizen:application id="TibanTV001.TIBANSUB" package="TibanTV001" required_version="4.0"/>
     <tizen:profile name="tv-samsung"/>
     <content src="index.html"/>

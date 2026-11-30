@@ -130,6 +130,8 @@ class TvOverlayServer(
 			put("subtitles", JSONArray())
 			put("popupLeft", "")
 			put("popupRight", "")
+			put("popupLeftFontSizeSp", 18)
+			put("popupRightFontSizeSp", 18)
 			put("noteText", "")
 		}
 		stateJsonString = obj.toString()
@@ -152,7 +154,9 @@ class TvOverlayServer(
 		noteText: String?,
 		speakerColorMode: String = "SAME",
 		speakerCustomColorHex: String = "#FFD700",
-		subHoldMs: Long = 10000L
+		subHoldMs: Long = 10000L,
+		popupLeftFontSizeSp: Int = 18,
+		popupRightFontSizeSp: Int = 18
 	) {
 		val seq = ++stateSeq
 		val colorHex = String.format("#%06X", 0xFFFFFF and textColorInt)
@@ -186,6 +190,8 @@ class TvOverlayServer(
 			put("popupRight", popupRightText ?: "")
 			put("popupLeftVerticalPercent", popupLeftVerticalPercent.coerceIn(0, 100))
 			put("popupRightVerticalPercent", popupRightVerticalPercent.coerceIn(0, 100))
+			put("popupLeftFontSizeSp", popupLeftFontSizeSp.coerceIn(10, 48))
+			put("popupRightFontSizeSp", popupRightFontSizeSp.coerceIn(10, 48))
 			put("noteText", noteText ?: "")
 		}
 		stateJsonString = obj.toString()
@@ -739,13 +745,15 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
       }
     }
 
-    var popPx = Math.max(22, Math.round(basePx * 0.68));
+    var popLeftPx = Math.max(16, Math.round((s.popupLeftFontSizeSp || 18) * 1.55));
+    var popRightPx = Math.max(16, Math.round((s.popupRightFontSizeSp || 18) * 1.55));
     var popLeftPct = (s.popupLeftVerticalPercent !== undefined) ? Math.max(0, Math.min(100, s.popupLeftVerticalPercent)) : 8;
     var popRightPct = (s.popupRightVerticalPercent !== undefined) ? Math.max(0, Math.min(100, s.popupRightVerticalPercent)) : 8;
 
     if (s.popupLeft && s.popupLeft.length > 0) {
       popL.textContent = s.popupLeft;
-      popL.style.fontSize = popPx + 'px';
+      popL.style.fontSize = popLeftPx + 'px';
+      popL.style.maxWidth = Math.min(820, Math.max(460, Math.round(popLeftPx * 19))) + 'px';
       popL.style.top = (4 + popLeftPct * 0.76).toFixed(1) + '%';
       popL.style.display = 'block';
     } else {
@@ -756,9 +764,10 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
       var parsedR = splitSenderBody(s.popupRight, 'ข้อความ');
       popRAvatar.textContent = (parsedR.sender.charAt(0) || 'M').toUpperCase();
       popRSender.textContent = parsedR.sender;
-      popRSender.style.fontSize = Math.max(21, Math.round(popPx * 0.92)) + 'px';
+      popRSender.style.fontSize = Math.max(16, Math.round(popRightPx * 0.92)) + 'px';
       popRBody.textContent = parsedR.body;
-      popRBody.style.fontSize = popPx + 'px';
+      popRBody.style.fontSize = popRightPx + 'px';
+      popR.style.maxWidth = Math.min(760, Math.max(420, Math.round(popRightPx * 17))) + 'px';
       popR.style.top = (4 + popRightPct * 0.76).toFixed(1) + '%';
       popR.style.display = 'block';
     } else {

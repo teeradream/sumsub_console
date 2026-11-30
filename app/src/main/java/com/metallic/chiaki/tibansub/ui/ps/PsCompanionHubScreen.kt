@@ -894,6 +894,49 @@ private fun SubtitleLiveSettingsCard(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "ขนาดฟอนต์กล่องซ้าย: ${settings.popupLeftFontSizeSp} sp",
+                fontFamily = TibanPromptFontFamily,
+                fontSize = 12.5.sp,
+                color = TibanColors.AccentCyan
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LiquidGlassSelectablePill(
+                    label = "- ลด",
+                    selected = false,
+                    onClick = {
+                        val sz = (settings.popupLeftFontSizeSp - 2).coerceIn(10, 48)
+                        onUpdate(settings.copy(popupLeftFontSizeSp = sz))
+                        PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
+                    }
+                )
+                LiquidGlassSelectablePill(
+                    label = "+ เพิ่ม",
+                    selected = false,
+                    onClick = {
+                        val sz = (settings.popupLeftFontSizeSp + 2).coerceIn(10, 48)
+                        onUpdate(settings.copy(popupLeftFontSizeSp = sz))
+                        PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
+                    }
+                )
+            }
+        }
+        Slider(
+            value = settings.popupLeftFontSizeSp.toFloat(),
+            onValueChange = { raw ->
+                val sz = raw.roundToInt().coerceIn(10, 48)
+                onUpdate(settings.copy(popupLeftFontSizeSp = sz))
+                PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
+            },
+            valueRange = 10f..48f,
+            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
+        )
+
         Text(
             text = "ตำแหน่งกล่องซ้าย (ขึ้น–ลง): ${settings.popupLeftVerticalPercent}% (โชว์ตัวอย่างบนทีวีขณะเลื่อน)",
             fontFamily = TibanPromptFontFamily,
@@ -909,6 +952,49 @@ private fun SubtitleLiveSettingsCard(
             },
             valueRange = 0f..100f,
             colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "ขนาดฟอนต์กล่องขวา: ${settings.popupRightFontSizeSp} sp",
+                fontFamily = TibanPromptFontFamily,
+                fontSize = 12.5.sp,
+                color = TibanColors.AccentPink
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LiquidGlassSelectablePill(
+                    label = "- ลด",
+                    selected = false,
+                    onClick = {
+                        val sz = (settings.popupRightFontSizeSp - 2).coerceIn(10, 48)
+                        onUpdate(settings.copy(popupRightFontSizeSp = sz))
+                        PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
+                    }
+                )
+                LiquidGlassSelectablePill(
+                    label = "+ เพิ่ม",
+                    selected = false,
+                    onClick = {
+                        val sz = (settings.popupRightFontSizeSp + 2).coerceIn(10, 48)
+                        onUpdate(settings.copy(popupRightFontSizeSp = sz))
+                        PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
+                    }
+                )
+            }
+        }
+        Slider(
+            value = settings.popupRightFontSizeSp.toFloat(),
+            onValueChange = { raw ->
+                val sz = raw.roundToInt().coerceIn(10, 48)
+                onUpdate(settings.copy(popupRightFontSizeSp = sz))
+                PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
+            },
+            valueRange = 10f..48f,
+            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
         )
 
         Text(

@@ -287,6 +287,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	private var isSubtitleBgEnabled = true
 	private var popupLeftVerticalPercent = 8
 	private var popupRightVerticalPercent = 8
+	private var popupLeftFontSizeSp = 18
+	private var popupRightFontSizeSp = 18
 	private var isSyncingFontUI = false
 
 	private val hideMenuButtonRunnable = Runnable {
@@ -475,6 +477,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		isSubtitleBgEnabled = cropPrefs.getBoolean("sub_bg_enabled", true)
 		popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100)
 		popupRightVerticalPercent = cropPrefs.getInt("popup_right_vertical_percent", 8).coerceIn(0, 100)
+		popupLeftFontSizeSp = cropPrefs.getInt("popup_left_font_size_sp", 18).coerceIn(10, 48)
+		popupRightFontSizeSp = cropPrefs.getInt("popup_right_font_size_sp", 18).coerceIn(10, 48)
 		maxHistoryLines = cropPrefs.getInt("sub_history_limit", 3).coerceIn(1, 3)
 		mainSubHoldSeconds = cropPrefs.getInt("sub_hold_seconds", 10).coerceIn(0, 20)
 
@@ -1723,7 +1727,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			noteText = if (showNote) lastNoteThai else null,
 			speakerColorMode = currentSpeakerColorMode,
 			speakerCustomColorHex = String.format("#%06X", 0xFFFFFF and currentSpeakerCustomColor),
-			subHoldMs = if (mainSubHoldSeconds <= 0) 0L else mainSubHoldSeconds * 1000L
+			subHoldMs = if (mainSubHoldSeconds <= 0) 0L else mainSubHoldSeconds * 1000L,
+			popupLeftFontSizeSp = popupLeftFontSizeSp,
+			popupRightFontSizeSp = popupRightFontSizeSp
 		)
 	}
 
@@ -2162,6 +2168,10 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			.putFloat("${prefix}width", widthNorm)
 			.putFloat("${prefix}height", heightNorm)
 			.apply()
+
+		if (isBackgroundAttachedMode) {
+			PsBackgroundService.notifyCropBoxChanged()
+		}
 
 		binding.cropEditorOverlay.isVisible = false
 		resetMenuButtonTimer()
@@ -2805,17 +2815,20 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			isPopupLeftEnabled = isChecked
 			cropPrefs.edit().putBoolean("popup_left_enabled", isChecked).apply()
 			if (!isChecked) hidePopupCard(PopupSide.LEFT)
+			if (isBackgroundAttachedMode) PsBackgroundService.notifySettingsChanged()
 		}
 
 		binding.switchPopupRightZone.setOnCheckedChangeListener { _, isChecked ->
 			isPopupRightEnabled = isChecked
 			cropPrefs.edit().putBoolean("popup_right_enabled", isChecked).apply()
 			if (!isChecked) hidePopupCard(PopupSide.RIGHT)
+			if (isBackgroundAttachedMode) PsBackgroundService.notifySettingsChanged()
 		}
 
 		binding.switchFilterPopupHud.setOnCheckedChangeListener { _, isChecked ->
 			isFilterPopupHudEnabled = isChecked
 			cropPrefs.edit().putBoolean("popup_filter_hud", isChecked).apply()
+			if (isBackgroundAttachedMode) PsBackgroundService.notifySettingsChanged()
 		}
 
 		binding.popupHoldToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -2826,13 +2839,80 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 					else -> 5000L
 				}
 				cropPrefs.edit().putLong("popup_hold_duration_ms", popupHoldDurationMs).apply()
+				if (isBackgroundAttachedMode) PsBackgroundService.notifySettingsChanged()
 			}
 		}
 
 		binding.switchPopupTtsQuick.isChecked = isPopupTtsEnabled
 		binding.switchPopupTtsQuick.setOnCheckedChangeListener { _, isChecked ->
 			setPopupTtsEnabled(isChecked)
+			if (isBackgroundAttachedMode) PsBackgroundService.notifySettingsChanged()
 		}
+
+		// Left & Right Popup Font Size Controls (10..48 sp)
+		fun applyPopupFontSizes() {
+			val leftSp = popupLeftFontSizeSp.coerceIn(10, 48)
+			val rightSp = popupRightFontSizeSp.coerceIn(10, 48)
+			binding.tvPopupLeftSizeLabel.text = "ขนาดฟอนต์กล่องซ้าย: $leftSp sp"
+			binding.tvPopupRightSizeLabel.text = "ขนาดฟอนต์กล่องขวา: $rightSp sp"
+			binding.popupLeftSizeSeekBar.progress = (leftSp - 10).coerceIn(0, 38)
+			binding.popupRightSizeSeekBar.progress = (rightSp - 10).coerceIn(0, 38)
+			binding.tvPopupLeftText.setTextSize(TypedValue.COMPLEX_UNIT_SP, leftSp.toFloat())
+			binding.tvPurePopupLeftText.setTextSize(TypedValue.COMPLEX_UNIT_SP, leftSp.toFloat())
+			binding.tvPopupRightText.setTextSize(TypedValue.COMPLEX_UNIT_SP, rightSp.toFloat())
+			binding.tvPurePopupRightText.setTextSize(TypedValue.COMPLEX_UNIT_SP, rightSp.toFloat())
+			val senderSp = (rightSp * 0.90f).coerceAtLeast(10f)
+			binding.tvPopupRightSender.setTextSize(TypedValue.COMPLEX_UNIT_SP, senderSp)
+			binding.tvPurePopupRightSender.setTextSize(TypedValue.COMPLEX_UNIT_SP, senderSp)
+		}
+
+		fun updatePopupSizeLive(side: PopupSide, newSp: Int) {
+			val clamped = newSp.coerceIn(10, 48)
+			if (side == PopupSide.LEFT) {
+				popupLeftFontSizeSp = clamped
+				cropPrefs.edit().putInt("popup_left_font_size_sp", clamped).apply()
+			} else {
+				popupRightFontSizeSp = clamped
+				cropPrefs.edit().putInt("popup_right_font_size_sp", clamped).apply()
+			}
+			applyPopupFontSizes()
+			if (isBackgroundAttachedMode) {
+				PsBackgroundService.previewPopupStyle(side, fontSizeSp = clamped)
+			} else {
+				if (side == PopupSide.LEFT) {
+					if (!isPopupLeftVisible || lastPopupLeftThai.isEmpty()) {
+						lastPopupLeftThai = "ตัวอย่างกล่องซ้าย (${clamped}sp)"
+						showPopupCard(PopupSide.LEFT, lastPopupLeftThai)
+					} else syncTvOverlayState()
+				} else {
+					if (!isPopupRightVisible || lastPopupRightThai.isEmpty()) {
+						lastPopupRightThai = "SUMSUB: ตัวอย่างกล่องขวา (${clamped}sp)"
+						showPopupCard(PopupSide.RIGHT, lastPopupRightThai)
+					} else syncTvOverlayState()
+				}
+			}
+		}
+
+		applyPopupFontSizes()
+		binding.btnPopupLeftSizeMinus.setOnClickListener { updatePopupSizeLive(PopupSide.LEFT, popupLeftFontSizeSp - 2) }
+		binding.btnPopupLeftSizePlus.setOnClickListener { updatePopupSizeLive(PopupSide.LEFT, popupLeftFontSizeSp + 2) }
+		binding.popupLeftSizeSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+			override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+				if (fromUser) updatePopupSizeLive(PopupSide.LEFT, 10 + progress)
+			}
+			override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+			override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+		})
+
+		binding.btnPopupRightSizeMinus.setOnClickListener { updatePopupSizeLive(PopupSide.RIGHT, popupRightFontSizeSp - 2) }
+		binding.btnPopupRightSizePlus.setOnClickListener { updatePopupSizeLive(PopupSide.RIGHT, popupRightFontSizeSp + 2) }
+		binding.popupRightSizeSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+			override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+				if (fromUser) updatePopupSizeLive(PopupSide.RIGHT, 10 + progress)
+			}
+			override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+			override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+		})
 
 		// Left & Right Popup Vertical Position Sliders (0% = Top .. 100% = Bottom)
 		binding.popupLeftVerticalSeekBar.progress = popupLeftVerticalPercent
@@ -3045,6 +3125,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		cropPrefs.edit().putBoolean("popup_zones_mode", enable).apply()
 		binding.extraTranslateModeToggleGroup.check(if (enable) R.id.btnModePopupZones else R.id.btnModeSpot)
 		applyExtraTranslateModeUI()
+		if (isBackgroundAttachedMode) {
+			PsBackgroundService.notifySettingsChanged()
+		}
 	}
 
 	private fun applyExtraTranslateModeUI() {

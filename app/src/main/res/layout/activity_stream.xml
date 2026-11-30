@@ -2927,6 +2927,119 @@
                                 app:strokeColor="#00E5FF"/>
                         </LinearLayout>
 
+                        <!-- Left Popup Font Size Control (10..48 sp) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:layout_marginTop="4dp">
+
+                            <TextView
+                                android:id="@+id/tvPopupLeftSizeLabel"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="ขนาดฟอนต์กล่องซ้าย: 18 sp"
+                                android:textColor="#FF9A4A"
+                                android:textSize="11sp"/>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPopupLeftSizeMinus"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="36dp"
+                                android:layout_height="30dp"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="-"
+                                android:textSize="13sp"
+                                android:textColor="#FFFFFF"
+                                app:strokeColor="#FF9A4A"/>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPopupLeftSizePlus"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="36dp"
+                                android:layout_height="30dp"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:layout_marginStart="4dp"
+                                android:text="+"
+                                android:textSize="13sp"
+                                android:textColor="#FFFFFF"
+                                app:strokeColor="#FF9A4A"/>
+                        </LinearLayout>
+
+                        <SeekBar
+                            android:id="@+id/popupLeftSizeSeekBar"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="38"
+                            android:progress="8"
+                            android:progressTint="#FF9A4A"
+                            android:thumbTint="#FF5AA5"
+                            android:layout_marginBottom="4dp"/>
+
+                        <!-- Right Popup Font Size Control (10..48 sp) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical">
+
+                            <TextView
+                                android:id="@+id/tvPopupRightSizeLabel"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="ขนาดฟอนต์กล่องขวา: 18 sp"
+                                android:textColor="#3EF0D8"
+                                android:textSize="11sp"/>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPopupRightSizeMinus"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="36dp"
+                                android:layout_height="30dp"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="-"
+                                android:textSize="13sp"
+                                android:textColor="#FFFFFF"
+                                app:strokeColor="#3EF0D8"/>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPopupRightSizePlus"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="36dp"
+                                android:layout_height="30dp"
+                                android:minWidth="0dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:layout_marginStart="4dp"
+                                android:text="+"
+                                android:textSize="13sp"
+                                android:textColor="#FFFFFF"
+                                app:strokeColor="#3EF0D8"/>
+                        </LinearLayout>
+
+                        <SeekBar
+                            android:id="@+id/popupRightSizeSeekBar"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="38"
+                            android:progress="8"
+                            android:progressTint="#3EF0D8"
+                            android:thumbTint="#FF5AA5"
+                            android:layout_marginBottom="6dp"/>
+
                         <!-- Left Popup Vertical Position Slider -->
                         <TextView
                             android:id="@+id/tvPopupLeftPosLabel"

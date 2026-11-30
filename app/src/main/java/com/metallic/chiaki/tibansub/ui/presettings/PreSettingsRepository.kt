@@ -28,6 +28,8 @@ data class PreSettingsSnapshot(
     val popupRightEnabled: Boolean = true,
     val popupLeftVerticalPercent: Int = 8,
     val popupRightVerticalPercent: Int = 8,
+    val popupLeftFontSizeSp: Int = 18,
+    val popupRightFontSizeSp: Int = 18,
     val popupHoldDurationMs: Long = 5000L,
     val popupFilterHud: Boolean = true,
     val filterShortUi: Boolean = true,
@@ -112,6 +114,8 @@ class PreSettingsRepository(private val context: Context) {
             popupRightEnabled = cropPrefs.getBoolean("popup_right_enabled", true),
             popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100),
             popupRightVerticalPercent = cropPrefs.getInt("popup_right_vertical_percent", 8).coerceIn(0, 100),
+            popupLeftFontSizeSp = cropPrefs.getInt("popup_left_font_size_sp", 18).coerceIn(10, 48),
+            popupRightFontSizeSp = cropPrefs.getInt("popup_right_font_size_sp", 18).coerceIn(10, 48),
             popupHoldDurationMs = cropPrefs.getLong("popup_hold_duration_ms", 5000L),
             popupFilterHud = cropPrefs.getBoolean("popup_filter_hud", true),
             filterShortUi = cropPrefs.getBoolean("filter_short_ui", true),
@@ -162,6 +166,8 @@ class PreSettingsRepository(private val context: Context) {
             .putBoolean("popup_right_enabled", snapshot.popupRightEnabled)
             .putInt("popup_left_vertical_percent", snapshot.popupLeftVerticalPercent.coerceIn(0, 100))
             .putInt("popup_right_vertical_percent", snapshot.popupRightVerticalPercent.coerceIn(0, 100))
+            .putInt("popup_left_font_size_sp", snapshot.popupLeftFontSizeSp.coerceIn(10, 48))
+            .putInt("popup_right_font_size_sp", snapshot.popupRightFontSizeSp.coerceIn(10, 48))
             .putLong("popup_hold_duration_ms", snapshot.popupHoldDurationMs)
             .putBoolean("popup_filter_hud", snapshot.popupFilterHud)
             .putBoolean("filter_short_ui", snapshot.filterShortUi)

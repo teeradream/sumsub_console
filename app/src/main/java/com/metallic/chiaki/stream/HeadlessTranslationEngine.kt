@@ -103,6 +103,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     var popupHoldDurationMs = 5000L
     var popupLeftVerticalPercent = 8
     var popupRightVerticalPercent = 8
+    var popupLeftFontSizeSp = 18
+    var popupRightFontSizeSp = 18
 
     var isTtsEnabled = false
     var isGeminiTtsEnabled = true
@@ -299,6 +301,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         popupHoldDurationMs = cropPrefs.getLong("popup_hold_duration_ms", 5000L)
         popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100)
         popupRightVerticalPercent = cropPrefs.getInt("popup_right_vertical_percent", 8).coerceIn(0, 100)
+        popupLeftFontSizeSp = cropPrefs.getInt("popup_left_font_size_sp", 18).coerceIn(10, 48)
+        popupRightFontSizeSp = cropPrefs.getInt("popup_right_font_size_sp", 18).coerceIn(10, 48)
 
         val prevTts = isTtsEnabled
         isTtsEnabled = cropPrefs.getBoolean("tts_voice_enabled", false)
@@ -399,22 +403,39 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     }
 
     /**
-     * Live TV preview when dragging Left or Right Popup vertical position slider on phone.
+     * Live TV preview when dragging Left or Right Popup vertical position or font size on phone.
      */
     fun previewPopupVerticalPosition(side: StreamActivity.PopupSide, percent: Int) {
-        val clamped = percent.coerceIn(0, 100)
+        previewPopupStyle(side = side, verticalPercent = percent, fontSizeSp = null)
+    }
+
+    fun previewPopupStyle(side: StreamActivity.PopupSide, verticalPercent: Int? = null, fontSizeSp: Int? = null) {
         if (side == StreamActivity.PopupSide.LEFT) {
-            popupLeftVerticalPercent = clamped
-            previewPopupLeftText = "ตัวอย่างกล่องคำแนะนำซ้าย (ขึ้น–ลง: $clamped%) — ขยับได้แบบเรียลไทม์บนทีวี"
+            if (verticalPercent != null) popupLeftVerticalPercent = verticalPercent.coerceIn(0, 100)
+            if (fontSizeSp != null) popupLeftFontSizeSp = fontSizeSp.coerceIn(10, 48)
+            previewPopupLeftText = "ตัวอย่างกล่องคำแนะนำซ้าย (${popupLeftFontSizeSp}sp | สูง ${popupLeftVerticalPercent}%) — ปรับขนาดและขยับขึ้น–ลงเห็นสดบนทีวี"
             mainHandler.removeCallbacks(clearLeftPreviewRunnable)
             mainHandler.postDelayed(clearLeftPreviewRunnable, PREVIEW_AUTO_HIDE_MS)
         } else {
-            popupRightVerticalPercent = clamped
-            previewPopupRightText = "SUMSUB: ตัวอย่างกล่องแชทขวา (ขึ้น–ลง: $clamped%) — ขยับได้แบบเรียลไทม์บนทีวี"
+            if (verticalPercent != null) popupRightVerticalPercent = verticalPercent.coerceIn(0, 100)
+            if (fontSizeSp != null) popupRightFontSizeSp = fontSizeSp.coerceIn(10, 48)
+            previewPopupRightText = "SUMSUB: ตัวอย่างกล่องแชทขวา (${popupRightFontSizeSp}sp | สูง ${popupRightVerticalPercent}%) — ปรับขนาดและขยับขึ้น–ลงเห็นสดบนทีวี"
             mainHandler.removeCallbacks(clearRightPreviewRunnable)
             mainHandler.postDelayed(clearRightPreviewRunnable, PREVIEW_AUTO_HIDE_MS)
         }
         publishStateAndSyncTv()
+    }
+
+    fun resetPopupCacheAfterCropChange() {
+        lastPopupLeftEnglish = ""
+        lastPopupLeftThai = ""
+        pendingPopupLeftCandidate = ""
+        pendingPopupLeftStableTicks = 0
+        lastPopupRightEnglish = ""
+        lastPopupRightThai = ""
+        pendingPopupRightCandidate = ""
+        pendingPopupRightStableTicks = 0
+        reloadSettingsFromPrefs(syncNow = true)
     }
 
     fun clearAllSubtitlesAndSyncTv() {
@@ -566,7 +587,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 noteText = if (showNote) lastNoteThai else null,
                 speakerColorMode = currentSpeakerColorMode,
                 speakerCustomColorHex = String.format("#%06X", 0xFFFFFF and currentSpeakerCustomColor),
-                subHoldMs = holdMs
+                subHoldMs = holdMs,
+                popupLeftFontSizeSp = popupLeftFontSizeSp,
+                popupRightFontSizeSp = popupRightFontSizeSp
             )
         }
     }
@@ -778,11 +801,12 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     // --- Popup Zone Cropping, OCR & Settling ---
     private fun cropPopupZoneBitmap(fullBitmap: Bitmap, side: StreamActivity.PopupSide): Bitmap? {
         return try {
-            val prefix = if (side == StreamActivity.PopupSide.LEFT) "popup_left_crop_" else "popup_right_crop_"
+            // Must match StreamActivity.getCropPrefix() & getCropDefaults() EXACTLY!
+            val prefix = if (side == StreamActivity.PopupSide.LEFT) "popup_left_" else "popup_right_"
             val defs = if (side == StreamActivity.PopupSide.LEFT) {
-                floatArrayOf(0.015f, 0.04f, 0.34f, 0.24f)
+                floatArrayOf(0.02f, 0.04f, 0.34f, 0.44f)
             } else {
-                floatArrayOf(0.68f, 0.36f, 0.30f, 0.50f)
+                floatArrayOf(0.60f, 0.50f, 0.38f, 0.44f)
             }
             val w = fullBitmap.width
             val h = fullBitmap.height
@@ -1653,19 +1677,19 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val letterCount = text.count { it.isLetter() }
         if (!isFilterPopupHudEnabled) return letterCount >= 4
         val nonSpace = text.count { !it.isWhitespace() }.coerceAtLeast(1)
-        if (letterCount < 8) return false
-        if (letterCount.toFloat() / nonSpace < 0.52f) return false
+        if (letterCount < 6) return false
+        if (letterCount.toFloat() / nonSpace < 0.48f) return false
         val rawWords = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val alphaWords = rawWords.map { it.lowercase().replace(Regex("[^a-z0-9-]"), "") }.filter { it.isNotEmpty() }
         val realWords = alphaWords.filter { it.length >= 2 && it.any { c -> c in 'a'..'z' } }
-        if (realWords.size < 2 && letterCount < 12) return false
+        if (realWords.size < 2 && letterCount < 10) return false
         val hasFraction = Regex("\\b\\d+\\s*/\\s*\\d+\\b").containsMatchIn(text)
         if (hasFraction && alphaWords.size <= 6) return false
         val hasBtnTag = Regex("[(\\[{]\\s*(?:r1|r2|r3|ri|rl|l1|l2|l3|li|ll|x|o|0|a)\\s*[)\\]}]", RegexOption.IGNORE_CASE).containsMatchIn(text)
-        if (hasBtnTag && alphaWords.size <= 5) return false
+        if (hasBtnTag && alphaWords.size <= 4) return false
         val upperRatio = text.count { it.isUpperCase() }.toFloat() / letterCount.coerceAtLeast(1)
-        if (upperRatio >= 0.88f && (alphaWords.size <= 5 || hasBtnTag || hasFraction)) return false
-        if (alphaWords.size <= 4) {
+        if (upperRatio >= 0.88f && (alphaWords.size <= 4 || hasBtnTag || hasFraction)) return false
+        if (alphaWords.size <= 3) {
             val btnTokens = setOf("x", "o", "a", "l1", "l2", "l3", "li", "ll", "r1", "r2", "r3", "ri", "rl", "ps", "ls", "rs", "dpad", "d-pad", "pad", "touchpad", "options", "share")
             val hudWords = setOf("hold", "press", "tap", "aim", "fire", "shoot", "reload", "sprint", "drink", "drinks", "eat", "put", "water", "beer", "sit", "stand", "mph", "kmh", "fps", "ammo", "health", "armor", "stamina")
             if (alphaWords.count { it in btnTokens || it in hudWords } >= 2) return false
