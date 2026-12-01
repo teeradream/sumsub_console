@@ -1,10 +1,22 @@
 package com.metallic.chiaki.tibansub.ui.presettings
 
+import android.app.ActivityManager
 import android.content.Context
 import com.metallic.chiaki.common.AppStateBackupManager
 import com.metallic.chiaki.common.Preferences
 import com.metallic.chiaki.stream.PsBackgroundService
 import com.metallic.chiaki.stream.StreamActivity
+
+enum class EffectivePerformanceTier(
+    val captureIntervalMs: Long,
+    val maxGrabWidth: Int,
+    val maxGrabHeight: Int,
+    val disableAnimatedBg: Boolean
+) {
+    LITE(captureIntervalMs = 600L, maxGrabWidth = 1280, maxGrabHeight = 720, disableAnimatedBg = true),
+    BALANCED(captureIntervalMs = 450L, maxGrabWidth = 1280, maxGrabHeight = 720, disableAnimatedBg = false),
+    FLAGSHIP(captureIntervalMs = 350L, maxGrabWidth = 1920, maxGrabHeight = 1080, disableAnimatedBg = false)
+}
 
 /**
  * Two-way synchronized state holder reading & writing the exact same SharedPreferences keys
@@ -24,6 +36,8 @@ data class PreSettingsSnapshot(
     val subHistoryLimit: Int = 3,
     val subHoldSeconds: Int = 10,
     val popupZonesMode: Boolean = false,
+    val popupDisplayMode: String = "IN_PLACE", // "IN_PLACE" (Auto-HUD overlay on text) | "CARDS" (Manual Left/Right cards)
+    val autoHudMissionEnabled: Boolean = true,
     val popupLeftEnabled: Boolean = true,
     val popupRightEnabled: Boolean = true,
     val popupLeftVerticalPercent: Int = 8,
@@ -33,6 +47,7 @@ data class PreSettingsSnapshot(
     val popupHoldDurationMs: Long = 5000L,
     val popupFilterHud: Boolean = true,
     val filterShortUi: Boolean = true,
+    val performanceProfile: String = "AUTO", // AUTO, LITE, BALANCED, FLAGSHIP
     val ttsVoiceEnabled: Boolean = false,
     val geminiTtsEnabled: Boolean = true,
     val skipSpeakerNameInTts: Boolean = true,
@@ -60,6 +75,33 @@ data class PreSettingsSnapshot(
 )
 
 class PreSettingsRepository(private val context: Context) {
+    companion object {
+        fun isLowEndDevice(context: Context): Boolean {
+            return try {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val memInfo = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(memInfo)
+                val totalMemBytes = memInfo.totalMem
+                (am?.isLowRamDevice == true) ||
+                    (totalMemBytes in 1L..4_800_000_000L) ||
+                    (Runtime.getRuntime().availableProcessors() <= 6)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun resolvePerformanceTier(context: Context, profileOverride: String? = null): EffectivePerformanceTier {
+            val prefs = context.getSharedPreferences("ps_translator_crop", Context.MODE_PRIVATE)
+            val saved = (profileOverride ?: prefs.getString("performance_profile", "AUTO") ?: "AUTO").uppercase()
+            return when (saved) {
+                "LITE" -> EffectivePerformanceTier.LITE
+                "BALANCED" -> EffectivePerformanceTier.BALANCED
+                "FLAGSHIP" -> EffectivePerformanceTier.FLAGSHIP
+                else -> if (isLowEndDevice(context)) EffectivePerformanceTier.LITE else EffectivePerformanceTier.BALANCED
+            }
+        }
+    }
+
     private val cropPrefs = context.getSharedPreferences("ps_translator_crop", Context.MODE_PRIVATE)
     private val streamPrefs = Preferences(context)
 
@@ -110,6 +152,9 @@ class PreSettingsRepository(private val context: Context) {
             subHistoryLimit = cropPrefs.getInt("sub_history_limit", 3).coerceIn(1, 3),
             subHoldSeconds = cropPrefs.getInt("sub_hold_seconds", 10).coerceIn(0, 20),
             popupZonesMode = cropPrefs.getBoolean("popup_zones_mode", false),
+            popupDisplayMode = cropPrefs.getString("popup_display_mode", "IN_PLACE")
+                ?.takeIf { it == "IN_PLACE" || it == "CARDS" } ?: "IN_PLACE",
+            autoHudMissionEnabled = cropPrefs.getBoolean("auto_hud_mission_enabled", true),
             popupLeftEnabled = cropPrefs.getBoolean("popup_left_enabled", true),
             popupRightEnabled = cropPrefs.getBoolean("popup_right_enabled", true),
             popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100),
@@ -119,6 +164,8 @@ class PreSettingsRepository(private val context: Context) {
             popupHoldDurationMs = cropPrefs.getLong("popup_hold_duration_ms", 5000L),
             popupFilterHud = cropPrefs.getBoolean("popup_filter_hud", true),
             filterShortUi = cropPrefs.getBoolean("filter_short_ui", true),
+            performanceProfile = cropPrefs.getString("performance_profile", "AUTO")
+                ?.takeIf { it in listOf("AUTO", "LITE", "BALANCED", "FLAGSHIP") } ?: "AUTO",
             ttsVoiceEnabled = cropPrefs.getBoolean("tts_voice_enabled", false),
             geminiTtsEnabled = cropPrefs.getBoolean("gemini_tts_enabled", true),
             skipSpeakerNameInTts = cropPrefs.getBoolean("skip_speaker_name_tts", true),
@@ -162,6 +209,8 @@ class PreSettingsRepository(private val context: Context) {
             .putInt("sub_history_limit", snapshot.subHistoryLimit.coerceIn(1, 3))
             .putInt("sub_hold_seconds", snapshot.subHoldSeconds.coerceIn(0, 20))
             .putBoolean("popup_zones_mode", snapshot.popupZonesMode)
+            .putString("popup_display_mode", snapshot.popupDisplayMode)
+            .putBoolean("auto_hud_mission_enabled", snapshot.autoHudMissionEnabled)
             .putBoolean("popup_left_enabled", snapshot.popupLeftEnabled)
             .putBoolean("popup_right_enabled", snapshot.popupRightEnabled)
             .putInt("popup_left_vertical_percent", snapshot.popupLeftVerticalPercent.coerceIn(0, 100))
@@ -171,6 +220,7 @@ class PreSettingsRepository(private val context: Context) {
             .putLong("popup_hold_duration_ms", snapshot.popupHoldDurationMs)
             .putBoolean("popup_filter_hud", snapshot.popupFilterHud)
             .putBoolean("filter_short_ui", snapshot.filterShortUi)
+            .putString("performance_profile", snapshot.performanceProfile)
             .putBoolean("tts_voice_enabled", snapshot.ttsVoiceEnabled)
             .putBoolean("gemini_tts_enabled", snapshot.geminiTtsEnabled)
             .putBoolean("skip_speaker_name_tts", snapshot.skipSpeakerNameInTts)

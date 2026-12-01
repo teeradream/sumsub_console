@@ -1,4 +1,4 @@
-# SUMSUB (ซุ้มซับ) — All-in-One PS5/PS4 & Xbox Translator + Built-in TV Installer
+# SUMSUB (ซัมซับ) — All-in-One PS5/PS4 & Xbox Translator + Built-in TV Installer
 
 <p align="center">
   <img src="app/src/main/res/drawable-nodpi/tibansub_logo_badge.png" width="128" height="128" alt="SUMSUB Logo" />

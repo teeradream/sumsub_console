@@ -132,6 +132,7 @@ class TvOverlayServer(
 			put("popupRight", "")
 			put("popupLeftFontSizeSp", 18)
 			put("popupRightFontSizeSp", 18)
+			put("inPlaceBlocks", JSONArray())
 			put("noteText", "")
 		}
 		stateJsonString = obj.toString()
@@ -156,7 +157,8 @@ class TvOverlayServer(
 		speakerCustomColorHex: String = "#FFD700",
 		subHoldMs: Long = 10000L,
 		popupLeftFontSizeSp: Int = 18,
-		popupRightFontSizeSp: Int = 18
+		popupRightFontSizeSp: Int = 18,
+		inPlaceBlocks: List<InPlaceOverlayBlock> = emptyList()
 	) {
 		val seq = ++stateSeq
 		val colorHex = String.format("#%06X", 0xFFFFFF and textColorInt)
@@ -170,6 +172,20 @@ class TvOverlayServer(
 					put("th", th)
 				})
 			}
+		}
+		val inPlaceArray = JSONArray()
+		for (blk in inPlaceBlocks) {
+			inPlaceArray.put(JSONObject().apply {
+				put("id", blk.id)
+				put("x", blk.leftNorm.toDouble())
+				put("y", blk.topNorm.toDouble())
+				put("w", blk.widthNorm.toDouble())
+				put("h", blk.heightNorm.toDouble())
+				put("th", blk.thai)
+				put("zone", blk.zone)
+				put("bg", blk.bgColorHex)
+				put("fg", blk.textColorHex)
+			})
 		}
 		val obj = JSONObject().apply {
 			put("seq", seq)
@@ -192,6 +208,7 @@ class TvOverlayServer(
 			put("popupRightVerticalPercent", popupRightVerticalPercent.coerceIn(0, 100))
 			put("popupLeftFontSizeSp", popupLeftFontSizeSp.coerceIn(10, 48))
 			put("popupRightFontSizeSp", popupRightFontSizeSp.coerceIn(10, 48))
+			put("inPlaceBlocks", inPlaceArray)
 			put("noteText", noteText ?: "")
 		}
 		stateJsonString = obj.toString()
@@ -211,6 +228,7 @@ class TvOverlayServer(
 			put("subtitles", JSONArray())
 			put("popupLeft", "")
 			put("popupRight", "")
+			put("inPlaceBlocks", JSONArray())
 			put("noteText", "")
 		}.toString()
 	}
@@ -538,10 +556,32 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
     white-space: pre-wrap;
     display: none;
   }
+  /* Auto-HUD In-Place Overlay Layer (covers original English text at exact screen coordinates) */
+  #inplace-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 15;
+  }
+  .inplace-card {
+    position: absolute;
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-family: 'GTAPromptSemiBold', 'GTAPromptLight', 'Noto Sans Thai', 'Leelawadee UI', 'Tahoma', sans-serif;
+    font-weight: 700;
+    line-height: 1.28;
+    word-wrap: break-word;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.52);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+  }
 </style>
 </head>
 <body>
 <div id="stage">
+  <div id="inplace-layer"></div>
   <div id="popup-left"></div>
   <div id="popup-right">
     <div class="chat-header">
@@ -577,6 +617,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
   var popRSender = document.getElementById('pop-r-sender');
   var popRBody = document.getElementById('pop-r-body');
   var noteC = document.getElementById('note-card');
+  var inPlaceLayer = document.getElementById('inplace-layer');
 
   function clearAllOverlays() {
     if (subHideTimer) { clearTimeout(subHideTimer); subHideTimer = null; }
@@ -592,6 +633,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
     popRBody.textContent = '';
     noteC.style.display = 'none';
     noteC.textContent = '';
+    if (inPlaceLayer) inPlaceLayer.innerHTML = '';
     lastSeq = -1;
   }
 
@@ -688,6 +730,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
       popL.style.display = 'none';
       popR.style.display = 'none';
       noteC.style.display = 'none';
+      if (inPlaceLayer) inPlaceLayer.innerHTML = '';
       return;
     }
 
@@ -779,6 +822,38 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
       noteC.style.display = 'block';
     } else {
       noteC.style.display = 'none';
+    }
+
+    if (inPlaceLayer) {
+      var blocks = s.inPlaceBlocks || [];
+      inPlaceLayer.innerHTML = '';
+      for (var bi = 0; bi < blocks.length; bi++) {
+        var b = blocks[bi];
+        if (!b || !b.th) continue;
+        var card = document.createElement('div');
+        card.className = 'inplace-card';
+        var xPct = Math.max(0.5, Math.min(92, (b.x || 0) * 100 - 0.6));
+        var yPct = Math.max(0.5, Math.min(92, (b.y || 0) * 100 - 0.5));
+        var wPct = Math.max(12, Math.min(54, (b.w || 0.2) * 100 + 2.4));
+        var hPct = Math.max(4.2, Math.min(46, (b.h || 0.05) * 100 + 1.4));
+        if (xPct + wPct > 99) xPct = Math.max(0.5, 99 - wPct);
+        var pxH = (hPct / 100.0) * 1080;
+        var estLines = Math.max(1, Math.ceil((b.th.length || 12) / Math.max(12, (wPct / 100.0) * 86)));
+        var fontPx = Math.round(Math.max(21, Math.min(34, (pxH / estLines) * 0.64)));
+        card.style.left = xPct.toFixed(2) + '%';
+        card.style.top = yPct.toFixed(2) + '%';
+        card.style.minWidth = wPct.toFixed(2) + '%';
+        card.style.maxWidth = Math.min(56, wPct + 8).toFixed(2) + '%';
+        card.style.minHeight = hPct.toFixed(2) + '%';
+        card.style.fontSize = fontPx + 'px';
+        card.style.background = b.bg || '#12151E';
+        card.style.color = b.fg || '#FFFFFF';
+        if ((b.bg || '').toUpperCase().indexOf('#F') === 0 || (b.bg || '').toUpperCase().indexOf('#E') === 0) {
+          card.style.borderColor = 'rgba(140, 170, 200, 0.72)';
+        }
+        card.textContent = b.th;
+        inPlaceLayer.appendChild(card);
+      }
     }
   }
 

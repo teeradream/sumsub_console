@@ -200,6 +200,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	private var isNoteCropBoxVisible = false
 	private var isScanningNote = false
 	private var isPopupZonesMode = false
+	private var popupDisplayMode = "IN_PLACE" // "IN_PLACE" | "CARDS"
+	private var isAutoHudMissionEnabled = true
 	private var isPopupLeftEnabled = true
 	private var isPopupRightEnabled = true
 	private var isFilterPopupHudEnabled = true
@@ -315,7 +317,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				wasStreamConnected = false
 				clearAllLiveSubtitlesAndSyncTv()
 			}
-			uiVisibilityHandler.postDelayed(this, 350)
+			val intervalMs = com.metallic.chiaki.tibansub.ui.presettings.PreSettingsRepository
+				.resolvePerformanceTier(this@StreamActivity).captureIntervalMs
+			uiVisibilityHandler.postDelayed(this, intervalMs)
 		}
 	}
 
@@ -348,6 +352,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			binding.popupRightCard.isVisible = false
 			binding.purePopupRightCard.isVisible = false
 			binding.noteTranslationCard.isVisible = false
+			binding.inPlaceOverlayLayer.removeAllViews()
 			renderSubtitles()
 		} else {
 			tvOverlayServer?.clearOverlayState()
@@ -723,24 +728,70 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				binding.popupRightCard.isVisible = ov.popupRightVisible && !isTextOnlyMode
 				binding.purePopupRightCard.isVisible = ov.popupRightVisible && isTextOnlyMode
 
-				if (ov.noteVisible && ov.noteThai.isNotEmpty() && ov.noteThai != lastNoteThai) {
-					lastNoteThai = ov.noteThai
-					lastNoteEnglish = ov.noteEnglish
-					binding.notePositionalCanvas.removeAllViews()
-					val tv = TextView(this@StreamActivity).apply {
-						text = ov.noteThai
-						setTextColor(Color.WHITE)
-						textSize = 15f
-						setPadding(dpToPx(6), dpToPx(4), dpToPx(6), dpToPx(4))
-					}
-					binding.notePositionalCanvas.addView(tv)
-					binding.noteTranslationCard.isVisible = true
-				} else if (!ov.noteVisible) {
-					lastNoteThai = ""
-					lastNoteEnglish = ""
-					binding.noteTranslationCard.isVisible = false
-				}
+				renderInPlaceOverlays(if (isTextOnlyMode) emptyList() else ov.inPlaceBlocks)
+				binding.noteTranslationCard.isVisible = false
+				binding.floatingNoteCropBox.isVisible = false
+				binding.btnScanNoteFloat.isVisible = false
 			}
+		}
+	}
+
+	private fun renderInPlaceOverlays(blocks: List<InPlaceOverlayBlock>) {
+		if (!::binding.isInitialized || isDestroyed) return
+		val layer = binding.inPlaceOverlayLayer
+		layer.removeAllViews()
+		if (blocks.isEmpty()) return
+
+		val parentW = layer.width.takeIf { it > 0 } ?: binding.aspectRatioLayout.width
+		val parentH = layer.height.takeIf { it > 0 } ?: binding.aspectRatioLayout.height
+		if (parentW <= 0 || parentH <= 0) return
+
+		val subBoldFont = try {
+			androidx.core.content.res.ResourcesCompat.getFont(this, R.font.gta_prompt_semibold)
+		} catch (_: Exception) {
+			null
+		}
+
+		for (b in blocks) {
+			if (b.thai.isBlank()) continue
+			val xPx = ((b.leftNorm - 0.006f).coerceIn(0.005f, 0.92f) * parentW).toInt()
+			val yPx = ((b.topNorm - 0.005f).coerceIn(0.005f, 0.92f) * parentH).toInt()
+			val minWPx = ((b.widthNorm + 0.024f).coerceIn(0.12f, 0.56f) * parentW).toInt()
+			val maxWPx = ((b.widthNorm + 0.09f).coerceIn(0.18f, 0.58f) * parentW).toInt()
+			val minHPx = ((b.heightNorm + 0.014f).coerceIn(0.042f, 0.46f) * parentH).toInt()
+			val clampedX = xPx.coerceAtMost((parentW - minWPx - dpToPx(4)).coerceAtLeast(dpToPx(2)))
+
+			val bgCol = try { Color.parseColor(b.bgColorHex) } catch (_: Exception) { Color.parseColor("#12151E") }
+			val fgCol = try { Color.parseColor(b.textColorHex) } catch (_: Exception) { Color.WHITE }
+			val bgDrawable = android.graphics.drawable.GradientDrawable().apply {
+				shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+				cornerRadius = dpToPx(6).toFloat()
+				setColor(bgCol)
+				setStroke(dpToPx(1), Color.argb(56, 255, 255, 255))
+			}
+
+			val estSp = ((minHPx / resources.displayMetrics.scaledDensity) * 0.44f).coerceIn(11f, 18f)
+			val tv = TextView(this).apply {
+				text = b.thai
+				setTextColor(fgCol)
+				setTextSize(TypedValue.COMPLEX_UNIT_SP, estSp)
+				if (subBoldFont != null) setTypeface(subBoldFont, android.graphics.Typeface.BOLD)
+				background = bgDrawable
+				setPadding(dpToPx(7), dpToPx(4), dpToPx(7), dpToPx(4))
+				minWidth = minWPx
+				maxWidth = maxWPx
+				minHeight = minHPx
+				gravity = Gravity.CENTER_VERTICAL or Gravity.START
+			}
+			val lp = FrameLayout.LayoutParams(
+				FrameLayout.LayoutParams.WRAP_CONTENT,
+				FrameLayout.LayoutParams.WRAP_CONTENT
+			).apply {
+				gravity = Gravity.TOP or Gravity.START
+				leftMargin = clampedX
+				topMargin = yPx
+			}
+			layer.addView(tv, lp)
 		}
 	}
 
@@ -856,10 +907,13 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			binding.pureFullscreenLayout.isVisible = false
 			binding.aspectRatioLayout.visibility = View.VISIBLE
 			binding.subtitleOverlayContainer.isVisible = isSubtitleEnabled && subtitleHistory.isNotEmpty()
-			binding.floatingNoteCropBox.isVisible = !isPopupZonesMode && isNoteCropBoxVisible
-			if (!isPopupZonesMode && isNoteCropBoxVisible) syncFloatingNoteCropBox()
+			binding.floatingNoteCropBox.isVisible = false
+			binding.btnScanNoteFloat.isVisible = false
 			binding.btnTextOnlyMode.text = "โหมดโชว์เฉพาะตัวหนังสือ (จอดำ)"
 			binding.btnTextOnlyFloat.setColorFilter(Color.parseColor("#FFFFFF"))
+		}
+		if (isTextOnlyMode) {
+			binding.inPlaceOverlayLayer.removeAllViews()
 		}
 		syncPopupCardVisibility()
 	}
@@ -1667,7 +1721,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			binding.btnInAppUpdateApk.text = "เช็กอัปเดต..."
 			ocrScope.launch {
 				val info = AppUpdater.fetchLatestReleaseInfo()
-				val url = info?.apkUrl ?: "https://github.com/teeradream/tibansub_console/releases/latest/download/SUMSUB.apk"
+				val url = info?.apkUrl ?: "https://github.com/teeradream/sumsub_console/releases/latest/download/SUMSUB.apk"
 				val ok = AppUpdater.downloadAndInstallApk(this@StreamActivity, url) { pct ->
 					if (!isDestroyed && !isFinishing) {
 						binding.btnInAppUpdateApk.text = "โหลด $pct%..."
@@ -2222,17 +2276,21 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			resetTopDrawerTimer()
 		}
 
-		binding.btnQuickNoteBox.setOnClickListener {
-			if (isPopupZonesMode) {
-				setPopupZonesMode(false)
-			}
-			setFloatingNoteCropBoxVisible(!isNoteCropBoxVisible)
-			updateQuickDrawerUI()
-			resetTopDrawerTimer()
-		}
+		binding.btnQuickNoteBox.isVisible = false
 
 		binding.btnQuickPopupMode.setOnClickListener {
-			setPopupZonesMode(!isPopupZonesMode)
+			// Cycle cleanly: Off -> Auto-HUD In-Place -> Manual Left/Right Cards -> Off
+			if (!isPopupZonesMode) {
+				popupDisplayMode = "IN_PLACE"
+				cropPrefs.edit().putString("popup_display_mode", "IN_PLACE").apply()
+				setPopupZonesMode(true)
+			} else if (popupDisplayMode == "IN_PLACE") {
+				popupDisplayMode = "CARDS"
+				cropPrefs.edit().putString("popup_display_mode", "CARDS").apply()
+				setPopupZonesMode(true)
+			} else {
+				setPopupZonesMode(false)
+			}
 			updateQuickDrawerUI()
 			resetTopDrawerTimer()
 		}
@@ -2302,25 +2360,66 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		binding.btnQuickSub.setTextColor(Color.parseColor(if (isSubtitleEnabled) "#00FF88" else "#FFFFFF"))
 		binding.btnQuickSub.strokeColor = android.content.res.ColorStateList.valueOf(Color.parseColor(if (isSubtitleEnabled) "#00FF88" else "#66FFFFFF"))
 
-		binding.btnQuickNoteBox.text = if (isNoteCropBoxVisible) "กรอบ: แสดง" else "กรอบ: ซ่อน"
-		binding.btnQuickNoteBox.setTextColor(Color.parseColor(if (isNoteCropBoxVisible) "#00E5FF" else "#FFFFFF"))
-		binding.btnQuickNoteBox.strokeColor = android.content.res.ColorStateList.valueOf(Color.parseColor(if (isNoteCropBoxVisible) "#00E5FF" else "#66FFFFFF"))
+		binding.btnQuickNoteBox.isVisible = false
 
-		binding.btnQuickPopupMode.text = if (isPopupZonesMode) "โหมด: ป๊อปอัพ" else "โหมด: เฉพาะจุด"
-		binding.btnQuickPopupMode.setTextColor(Color.parseColor(if (isPopupZonesMode) "#FFB74D" else "#00E5FF"))
-		binding.btnQuickPopupMode.strokeColor = android.content.res.ColorStateList.valueOf(Color.parseColor(if (isPopupZonesMode) "#FFB74D" else "#00E5FF"))
+		val hudLabel = when {
+			!isPopupZonesMode -> "HUD: ปิด"
+			popupDisplayMode == "IN_PLACE" -> "HUD: ทับประโยค"
+			else -> "HUD: การ์ดซ้ายขวา"
+		}
+		val hudColor = when {
+			!isPopupZonesMode -> "#FFFFFF"
+			popupDisplayMode == "IN_PLACE" -> "#00E5FF"
+			else -> "#FFB74D"
+		}
+		binding.btnQuickPopupMode.text = hudLabel
+		binding.btnQuickPopupMode.setTextColor(Color.parseColor(hudColor))
+		binding.btnQuickPopupMode.strokeColor = android.content.res.ColorStateList.valueOf(Color.parseColor(hudColor))
 	}
 
 	@SuppressLint("ClickableViewAccessibility")
 	private fun setupNoteTranslationFeature() {
-		isNoteCropBoxVisible = cropPrefs.getBoolean("note_crop_visible", false)
+		// Blue Spot-Translate Mode removed per user request; keep controls permanently hidden
+		isNoteCropBoxVisible = false
+		binding.btnScanNoteFloat.isVisible = false
+		binding.floatingNoteCropBox.isVisible = false
+		binding.noteTranslationCard.isVisible = false
+		binding.btnQuickNoteBox.isVisible = false
+		binding.btnAdjustNoteCropBox.isVisible = false
+
 		isPopupZonesMode = cropPrefs.getBoolean("popup_zones_mode", false)
-		binding.extraTranslateModeToggleGroup.check(if (isPopupZonesMode) R.id.btnModePopupZones else R.id.btnModeSpot)
+		popupDisplayMode = cropPrefs.getString("popup_display_mode", "IN_PLACE")
+			?.takeIf { it == "IN_PLACE" || it == "CARDS" } ?: "IN_PLACE"
+		isAutoHudMissionEnabled = cropPrefs.getBoolean("auto_hud_mission_enabled", true)
+
+		binding.switchAutoPopupMaster.isChecked = isPopupZonesMode
+		binding.switchAutoPopupMaster.setOnCheckedChangeListener { _, isChecked ->
+			setPopupZonesMode(isChecked)
+		}
+
+		binding.extraTranslateModeToggleGroup.check(
+			if (popupDisplayMode == "CARDS") R.id.btnModeCards else R.id.btnModeInPlace
+		)
 		binding.extraTranslateModeToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
 			if (isChecked) {
-				setPopupZonesMode(checkedId == R.id.btnModePopupZones)
+				popupDisplayMode = if (checkedId == R.id.btnModeCards) "CARDS" else "IN_PLACE"
+				cropPrefs.edit().putString("popup_display_mode", popupDisplayMode).apply()
+				if (!isPopupZonesMode) {
+					setPopupZonesMode(true)
+				} else {
+					applyExtraTranslateModeUI()
+					if (isBackgroundAttachedMode) PsBackgroundService.notifySettingsChanged()
+				}
 			}
 		}
+
+		binding.switchAutoHudMission.isChecked = isAutoHudMissionEnabled
+		binding.switchAutoHudMission.setOnCheckedChangeListener { _, isChecked ->
+			isAutoHudMissionEnabled = isChecked
+			cropPrefs.edit().putBoolean("auto_hud_mission_enabled", isChecked).apply()
+			if (isBackgroundAttachedMode) PsBackgroundService.notifySettingsChanged()
+		}
+
 		applyExtraTranslateModeUI()
 
 		binding.btnTvModeFloat.setOnClickListener {
@@ -3123,7 +3222,12 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	private fun setPopupZonesMode(enable: Boolean) {
 		isPopupZonesMode = enable
 		cropPrefs.edit().putBoolean("popup_zones_mode", enable).apply()
-		binding.extraTranslateModeToggleGroup.check(if (enable) R.id.btnModePopupZones else R.id.btnModeSpot)
+		if (binding.switchAutoPopupMaster.isChecked != enable) {
+			binding.switchAutoPopupMaster.isChecked = enable
+		}
+		binding.extraTranslateModeToggleGroup.check(
+			if (popupDisplayMode == "CARDS") R.id.btnModeCards else R.id.btnModeInPlace
+		)
 		applyExtraTranslateModeUI()
 		if (isBackgroundAttachedMode) {
 			PsBackgroundService.notifySettingsChanged()
@@ -3131,23 +3235,27 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	}
 
 	private fun applyExtraTranslateModeUI() {
+		// Always keep legacy blue spot-translate UI hidden
+		binding.btnScanNoteFloat.isVisible = false
+		binding.floatingNoteCropBox.isVisible = false
+		binding.btnQuickNoteBox.isVisible = false
+		binding.btnAdjustNoteCropBox.isVisible = false
+		hideNoteTranslationCard()
+
 		binding.popupZonesConfigContainer.isVisible = isPopupZonesMode
-		if (isPopupZonesMode) {
-			// Auto Popup Zones mode: hide floating spot translate icon & spot box
-			binding.btnScanNoteFloat.isVisible = false
-			binding.floatingNoteCropBox.isVisible = false
-			hideNoteTranslationCard()
-		} else {
-			// On-demand Spot Translation mode: hide popup cards and show floating translate icon
+		binding.switchAutoHudMission.isVisible = isPopupZonesMode && popupDisplayMode == "IN_PLACE"
+
+		if (!isPopupZonesMode) {
 			hidePopupCard(PopupSide.LEFT)
 			hidePopupCard(PopupSide.RIGHT)
 			lastPopupLeftEnglish = ""
 			lastPopupRightEnglish = ""
-			binding.btnScanNoteFloat.isVisible = true
-			binding.floatingNoteCropBox.isVisible = isNoteCropBoxVisible && !isTextOnlyMode
-			if (isNoteCropBoxVisible && !isTextOnlyMode) {
-				syncFloatingNoteCropBox()
-			}
+			binding.inPlaceOverlayLayer.removeAllViews()
+		} else if (popupDisplayMode == "IN_PLACE") {
+			hidePopupCard(PopupSide.LEFT)
+			hidePopupCard(PopupSide.RIGHT)
+		} else {
+			binding.inPlaceOverlayLayer.removeAllViews()
 		}
 		syncPopupCardVisibility()
 		updateQuickDrawerUI()

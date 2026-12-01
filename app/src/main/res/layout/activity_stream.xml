@@ -20,6 +20,13 @@
             android:id="@+id/surfaceView"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"/>
+        <!-- Auto-HUD In-Place Translation Overlay Layer (1:1 aligned to 16:9 game video) -->
+        <FrameLayout
+            android:id="@+id/inPlaceOverlayLayer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"/>
     </com.metallic.chiaki.stream.AspectRatioFrameLayout>
 
     <!-- Popup Zone Left Translation Card (Authentic GTA 6 Dark Charcoal Box — No Header / No Ticks) -->
@@ -680,13 +687,13 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- Floating Icon Button for TV Black Screen Lock Mode (bottom-right, left of scan note button) -->
+    <!-- Floating Icon Button for TV Black Screen Lock Mode (bottom-right, left of fullscreen button) -->
     <ImageButton
         android:id="@+id/btnTvModeFloat"
         android:layout_width="46dp"
         android:layout_height="46dp"
         android:layout_gravity="bottom|end"
-        android:layout_marginEnd="128dp"
+        android:layout_marginEnd="72dp"
         android:layout_marginBottom="18dp"
         android:background="@drawable/bg_circle_button"
         android:src="@drawable/ic_tv_mode"
@@ -696,7 +703,7 @@
         android:clickable="true"
         android:focusable="true"/>
 
-    <!-- Floating Icon Button for Note/Tutorial Crop Box (bottom-right, left of fullscreen button) -->
+    <!-- Removed Blue Spot Translate Floating Button (kept gone for safe binding compatibility) -->
     <ImageButton
         android:id="@+id/btnScanNoteFloat"
         android:layout_width="46dp"
@@ -708,8 +715,7 @@
         android:src="@drawable/ic_translate_frame"
         android:contentDescription="แปลเฉพาะจุด"
         android:elevation="10dp"
-        android:clickable="true"
-        android:focusable="true"/>
+        android:visibility="gone"/>
 
     <!-- Floating Icon-Only Fullscreen / Text-Only Black Screen Button (bottom-right) -->
     <ImageButton
@@ -819,6 +825,7 @@
             app:strokeColor="#66FFFFFF"
             android:insetTop="0dp"
             android:insetBottom="0dp"
+            android:visibility="gone"
             android:layout_marginEnd="6dp"/>
 
         <com.google.android.material.button.MaterialButton
@@ -826,7 +833,7 @@
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:text="โหมด: เฉพาะจุด"
+            android:text="HUD: ปิด"
             android:textSize="11sp"
             android:textStyle="bold"
             android:textColor="#00E5FF"
@@ -2800,11 +2807,22 @@
                         app:strokeColor="#00E676"
                         android:layout_marginBottom="8dp"/>
 
-                    <!-- Extra Screen Translation Mode Toggle (Spot Button vs Auto Popup Zones) -->
+                    <!-- Auto-HUD In-Place Overlay vs Manual Left/Right Cards -->
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchAutoPopupMaster"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="เปิดแปลข้อความป๊อปอัป / HUD อัตโนมัติ"
+                        android:textColor="#FFB74D"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:checked="false"
+                        android:layout_marginBottom="4dp"/>
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="โหมดแปลข้อความอื่นๆ (นอกเหนือจากซับ):"
+                        android:text="รูปแบบการแสดงผล (สลับได้ทันที):"
                         android:textColor="#AAAAAA"
                         android:textSize="12sp"
                         android:layout_marginBottom="4dp"/>
@@ -2815,16 +2833,16 @@
                         android:layout_height="wrap_content"
                         app:singleSelection="true"
                         app:selectionRequired="true"
-                        app:checkedButton="@id/btnModeSpot"
+                        app:checkedButton="@id/btnModeInPlace"
                         android:layout_marginBottom="10dp">
 
                         <com.google.android.material.button.MaterialButton
                             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                            android:id="@+id/btnModeSpot"
+                            android:id="@+id/btnModeInPlace"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="แปลเฉพาะจุด (ปุ่ม)"
+                            android:text="แปลทับประโยคจริง (Auto)"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:textColor="@color/toggle_btn_text_color"
@@ -2834,11 +2852,11 @@
 
                         <com.google.android.material.button.MaterialButton
                             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                            android:id="@+id/btnModePopupZones"
+                            android:id="@+id/btnModeCards"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="ป๊อปอัพอัตโนมัติ (ซ้าย/ขวา)"
+                            android:text="การ์ดซ้าย–ขวา (กำหนดกรอบ)"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:textColor="@color/toggle_btn_text_color"
@@ -2847,7 +2865,7 @@
                             app:strokeWidth="1.5dp"/>
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                    <!-- Popup Zones Settings Panel (visible when Popup Zones mode is selected) -->
+                    <!-- Popup Zones / Auto-HUD Settings Panel -->
                     <LinearLayout
                         android:id="@+id/popupZonesConfigContainer"
                         android:layout_width="match_parent"
@@ -2861,7 +2879,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="ตั้งค่าโซนป๊อปอัพอัตโนมัติ (ซ้าย / ขวา)"
+                            android:text="ตั้งค่าโซนป๊อปอัป / Auto-HUD (ยกเว้นซับด้านล่าง)"
                             android:textColor="#FFB74D"
                             android:textSize="11sp"
                             android:textStyle="bold"
@@ -2880,8 +2898,17 @@
                             android:id="@+id/switchPopupRightZone"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="เปิดโซนขวา (มือถือ / แจ้งเตือน)"
+                            android:text="เปิดโซนขวา (มือถือ / แชท / แจ้งเตือน)"
                             android:textColor="#EEEEEE"
+                            android:textSize="12sp"
+                            android:checked="true"/>
+
+                        <com.google.android.material.switchmaterial.SwitchMaterial
+                            android:id="@+id/switchAutoHudMission"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="เปิดโซนภารกิจด้านบน (Auto-HUD)"
+                            android:textColor="#FFE082"
                             android:textSize="12sp"
                             android:checked="true"/>
 
@@ -3152,7 +3179,7 @@
                         </com.google.android.material.button.MaterialButtonToggleGroup>
                     </LinearLayout>
 
-                    <!-- Adjust Note/Tutorial Crop Box Button -->
+                    <!-- Removed Blue Spot Crop Box Button (kept gone for safe binding) -->
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnAdjustNoteCropBox"
                         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
@@ -3161,6 +3188,7 @@
                         android:text="ปรับกรอบแปลเฉพาะจุด (เอกสาร/คำแนะนำ)"
                         android:textColor="#00E5FF"
                         android:textSize="13sp"
+                        android:visibility="gone"
                         app:icon="@drawable/ic_crop_free"
                         app:iconTint="#00E5FF"
                         app:strokeColor="#00E5FF"

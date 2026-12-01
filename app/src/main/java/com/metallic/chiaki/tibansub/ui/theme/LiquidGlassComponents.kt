@@ -48,8 +48,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import com.metallic.chiaki.tibansub.ui.presettings.PreSettingsRepository
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -67,43 +69,54 @@ fun TibanSunsetBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "duskGlow")
-    val drift by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 10000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift"
-    )
+    val context = LocalContext.current
+    val disableAnim = remember(context) {
+        PreSettingsRepository.resolvePerformanceTier(context).disableAnimatedBg
+    }
+
+    val drift = if (disableAnim) {
+        0.35f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "duskGlow")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 10000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "drift"
+        ).value
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(TibanColors.SunsetWallpaperBrush)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x3D8B3DFF), Color.Transparent),
-                    center = Offset(w * (0.18f + 0.09f * drift), h * (0.36f + 0.05f * drift)),
-                    radius = w * 0.72f
-                ),
-                radius = w * 0.72f,
-                center = Offset(w * (0.18f + 0.09f * drift), h * (0.36f + 0.05f * drift))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x47FF9458), Color.Transparent),
-                    center = Offset(w * (0.80f - 0.08f * drift), h * 0.88f),
-                    radius = w * 0.68f
-                ),
-                radius = w * 0.68f,
-                center = Offset(w * (0.80f - 0.08f * drift), h * 0.88f)
-            )
+        if (!disableAnim) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x3D8B3DFF), Color.Transparent),
+                        center = Offset(w * (0.18f + 0.09f * drift), h * (0.36f + 0.05f * drift)),
+                        radius = w * 0.72f
+                    ),
+                    radius = w * 0.72f,
+                    center = Offset(w * (0.18f + 0.09f * drift), h * (0.36f + 0.05f * drift))
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x47FF9458), Color.Transparent),
+                        center = Offset(w * (0.80f - 0.08f * drift), h * 0.88f),
+                        radius = w * 0.68f
+                    ),
+                    radius = w * 0.68f,
+                    center = Offset(w * (0.80f - 0.08f * drift), h * 0.88f)
+                )
+            }
         }
         content()
     }

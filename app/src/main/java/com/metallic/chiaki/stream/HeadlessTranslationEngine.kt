@@ -13,6 +13,7 @@ import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -38,6 +39,19 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 
+data class InPlaceOverlayBlock(
+    val id: String,
+    val leftNorm: Float,
+    val topNorm: Float,
+    val widthNorm: Float,
+    val heightNorm: Float,
+    val english: String,
+    val thai: String,
+    val zone: String, // "LEFT" | "RIGHT" | "TOP"
+    val bgColorHex: String = "#12151E",
+    val textColorHex: String = "#FFFFFF"
+)
+
 data class HeadlessOverlaySnapshot(
     val subtitles: List<StreamActivity.SubtitleHistoryItem> = emptyList(),
     val popupLeftThai: String = "",
@@ -46,6 +60,7 @@ data class HeadlessOverlaySnapshot(
     val popupRightBody: String = "",
     val popupRightThai: String = "",
     val popupRightVisible: Boolean = false,
+    val inPlaceBlocks: List<InPlaceOverlayBlock> = emptyList(),
     val noteThai: String = "",
     val noteEnglish: String = "",
     val noteVisible: Boolean = false,
@@ -53,6 +68,7 @@ data class HeadlessOverlaySnapshot(
     val localIp: String = "0.0.0.0",
     val isSubtitleEnabled: Boolean = true,
     val isPopupZonesMode: Boolean = false,
+    val popupDisplayMode: String = "IN_PLACE",
     val isTtsEnabled: Boolean = false,
     val isTvCastEnabled: Boolean = true,
     val isTranslatingPaused: Boolean = false
@@ -72,6 +88,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
     private val cropPrefs = appContext.getSharedPreferences("ps_translator_crop", Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ocrPrepThread = HandlerThread("SUMSUB-OcrPrep").apply { start() }
+    private val ocrPrepHandler = Handler(ocrPrepThread.looper)
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     val translationCacheDb: TranslationCacheDb = TranslationCacheDb(appContext)
@@ -97,6 +115,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     var isFilterShortTextEnabled = true
 
     var isPopupZonesMode = false
+    var popupDisplayMode = "IN_PLACE" // "IN_PLACE" (Auto-HUD overlay on original text) | "CARDS" (Manual Left/Right cards)
+    var isAutoHudMissionEnabled = true
     var isPopupLeftEnabled = true
     var isPopupRightEnabled = true
     var isFilterPopupHudEnabled = true
@@ -161,6 +181,40 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private var pendingPopupRightFirstSeenMs = 0L
     private var isPopupLeftVisible = false
     private var isPopupRightVisible = false
+
+    // Auto-HUD In-Place Overlay tracking + Anti-3D Sign Stability Filter
+    private data class AutoHudCandidate(
+        val zone: String,
+        val leftNorm: Float,
+        val topNorm: Float,
+        val widthNorm: Float,
+        val heightNorm: Float,
+        val text: String,
+        val bgColorHex: String,
+        val textColorHex: String,
+        var stableTicks: Int = 1,
+        var firstSeenMs: Long = System.currentTimeMillis(),
+        var lastSeenMs: Long = System.currentTimeMillis()
+    )
+
+    private data class ActiveInPlaceEntry(
+        var block: InPlaceOverlayBlock,
+        var lastSeenMs: Long,
+        var createdMs: Long
+    )
+
+    @Volatile
+    private var isScanningAutoHud = false
+    private val pendingAutoHudCandidates = mutableListOf<AutoHudCandidate>()
+    private val activeInPlaceEntries = mutableListOf<ActiveInPlaceEntry>()
+    private val translatingInPlaceKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var previewInPlaceBlocks: List<InPlaceOverlayBlock>? = null
+
+    // Fast Pixel-Diff Skip fingerprints (drastically reduces CPU/ML Kit load on Galaxy A14)
+    private var lastSubFingerprint: IntArray? = null
+    private var lastSubOcrMs: Long = 0L
+    private var lastHudFingerprint: IntArray? = null
+    private var lastHudOcrMs: Long = 0L
 
     private var lastNoteThai = ""
     private var lastNoteEnglish = ""
@@ -234,6 +288,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         publishStateAndSyncTv()
     }
 
+    private val clearInPlacePreviewRunnable = Runnable {
+        previewInPlaceBlocks = null
+        publishStateAndSyncTv()
+    }
+
     init {
         reloadSettingsFromPrefs(syncNow = false)
         tts = TextToSpeech(appContext, this)
@@ -295,8 +354,19 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         isFilterShortTextEnabled = cropPrefs.getBoolean("filter_short_ui", true)
 
         isPopupZonesMode = cropPrefs.getBoolean("popup_zones_mode", false)
+        popupDisplayMode = cropPrefs.getString("popup_display_mode", "IN_PLACE")
+            ?.takeIf { it == "IN_PLACE" || it == "CARDS" } ?: "IN_PLACE"
+        isAutoHudMissionEnabled = cropPrefs.getBoolean("auto_hud_mission_enabled", true)
         isPopupLeftEnabled = cropPrefs.getBoolean("popup_left_enabled", true)
         isPopupRightEnabled = cropPrefs.getBoolean("popup_right_enabled", true)
+        if (!isPopupZonesMode || popupDisplayMode != "IN_PLACE") {
+            activeInPlaceEntries.clear()
+            pendingAutoHudCandidates.clear()
+        }
+        if (!isPopupZonesMode || popupDisplayMode != "CARDS") {
+            isPopupLeftVisible = false
+            isPopupRightVisible = false
+        }
         isFilterPopupHudEnabled = cropPrefs.getBoolean("popup_filter_hud", true)
         popupHoldDurationMs = cropPrefs.getLong("popup_hold_duration_ms", 5000L)
         popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100)
@@ -426,6 +496,50 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         publishStateAndSyncTv()
     }
 
+    fun previewInPlaceSample() {
+        previewInPlaceBlocks = listOf(
+            InPlaceOverlayBlock(
+                id = "preview_left",
+                leftNorm = 0.03f,
+                topNorm = 0.06f,
+                widthNorm = 0.30f,
+                heightNorm = 0.10f,
+                english = "Preview Left",
+                thai = "กด L1 + R1 เพื่อเปิดโหมดโฟกัส (ตัวอย่างแปลทับซ้าย)",
+                zone = "LEFT",
+                bgColorHex = "#141720",
+                textColorHex = "#FFFFFF"
+            ),
+            InPlaceOverlayBlock(
+                id = "preview_top",
+                leftNorm = 0.33f,
+                topNorm = 0.04f,
+                widthNorm = 0.34f,
+                heightNorm = 0.07f,
+                english = "Preview Mission",
+                thai = "ภารกิจ: เดินทางไปยังท่าเรือก่อนค่ำ",
+                zone = "TOP",
+                bgColorHex = "#161924",
+                textColorHex = "#FFE082"
+            ),
+            InPlaceOverlayBlock(
+                id = "preview_right",
+                leftNorm = 0.67f,
+                topNorm = 0.56f,
+                widthNorm = 0.28f,
+                heightNorm = 0.11f,
+                english = "Preview Phone",
+                thai = "ไบรอัน: เจอกันตรงหัวมุมถนนนะ (ตัวอย่างแปลทับมือถือขวา)",
+                zone = "RIGHT",
+                bgColorHex = "#EDF3FA",
+                textColorHex = "#1B2A3A"
+            )
+        )
+        mainHandler.removeCallbacks(clearInPlacePreviewRunnable)
+        mainHandler.postDelayed(clearInPlacePreviewRunnable, 4500L)
+        publishStateAndSyncTv()
+    }
+
     fun resetPopupCacheAfterCropChange() {
         lastPopupLeftEnglish = ""
         lastPopupLeftThai = ""
@@ -435,6 +549,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         lastPopupRightThai = ""
         pendingPopupRightCandidate = ""
         pendingPopupRightStableTicks = 0
+        pendingAutoHudCandidates.clear()
+        activeInPlaceEntries.clear()
+        lastSubFingerprint = null
+        lastHudFingerprint = null
         reloadSettingsFromPrefs(syncNow = true)
     }
 
@@ -446,10 +564,17 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         mainHandler.removeCallbacks(clearMainPreviewRunnable)
         mainHandler.removeCallbacks(clearLeftPreviewRunnable)
         mainHandler.removeCallbacks(clearRightPreviewRunnable)
+        mainHandler.removeCallbacks(clearInPlacePreviewRunnable)
 
         previewMainSubText = null
         previewPopupLeftText = null
         previewPopupRightText = null
+        previewInPlaceBlocks = null
+        activeInPlaceEntries.clear()
+        pendingAutoHudCandidates.clear()
+        translatingInPlaceKeys.clear()
+        lastSubFingerprint = null
+        lastHudFingerprint = null
         subtitleHistory.clear()
         lastTranslatedEnglish = ""
         lastTranslatedThai = ""
@@ -513,15 +638,23 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             subtitleHistory.toList()
         }
 
+        val isCardsMode = isPopupZonesMode && popupDisplayMode == "CARDS"
+        val isInPlaceMode = isPopupZonesMode && popupDisplayMode == "IN_PLACE"
+
         val effectiveLeftText = when {
             previewPopupLeftText != null -> previewPopupLeftText!!
-            isPopupZonesMode && isPopupLeftEnabled && isPopupLeftVisible && lastPopupLeftThai.isNotEmpty() -> lastPopupLeftThai
+            isCardsMode && isPopupLeftEnabled && isPopupLeftVisible && lastPopupLeftThai.isNotEmpty() -> lastPopupLeftThai
             else -> ""
         }
         val effectiveRightText = when {
             previewPopupRightText != null -> previewPopupRightText!!
-            isPopupZonesMode && isPopupRightEnabled && isPopupRightVisible && lastPopupRightThai.isNotEmpty() -> lastPopupRightThai
+            isCardsMode && isPopupRightEnabled && isPopupRightVisible && lastPopupRightThai.isNotEmpty() -> lastPopupRightThai
             else -> ""
+        }
+        val effectiveInPlaceBlocks = when {
+            previewInPlaceBlocks != null -> previewInPlaceBlocks!!
+            isInPlaceMode -> activeInPlaceEntries.map { it.block }
+            else -> emptyList()
         }
         val (rightSender, rightBody) = if (effectiveRightText.isNotEmpty()) {
             parsePopupSenderAndBody(
@@ -533,7 +666,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             "" to ""
         }
 
-        val showNote = !isPopupZonesMode && isNoteVisible && lastNoteThai.isNotEmpty()
+        val showNote = false
 
         val srv = tvOverlayServer
         val ip = TvOverlayServer.getLocalWifiIp(appContext)
@@ -547,13 +680,15 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             popupRightBody = rightBody,
             popupRightThai = effectiveRightText,
             popupRightVisible = effectiveRightText.isNotEmpty(),
-            noteThai = if (showNote) lastNoteThai else "",
-            noteEnglish = if (showNote) lastNoteEnglish else "",
-            noteVisible = showNote,
+            inPlaceBlocks = effectiveInPlaceBlocks,
+            noteThai = "",
+            noteEnglish = "",
+            noteVisible = false,
             connectedTvName = tvName,
             localIp = ip,
             isSubtitleEnabled = isSubtitleEnabled,
             isPopupZonesMode = isPopupZonesMode,
+            popupDisplayMode = popupDisplayMode,
             isTtsEnabled = isTtsEnabled,
             isTvCastEnabled = isTvCastEnabled,
             isTranslatingPaused = isTranslatingPaused
@@ -584,18 +719,19 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 popupRightText = effectiveRightText.ifEmpty { null },
                 popupLeftVerticalPercent = popupLeftVerticalPercent,
                 popupRightVerticalPercent = popupRightVerticalPercent,
-                noteText = if (showNote) lastNoteThai else null,
+                noteText = null,
                 speakerColorMode = currentSpeakerColorMode,
                 speakerCustomColorHex = String.format("#%06X", 0xFFFFFF and currentSpeakerCustomColor),
                 subHoldMs = holdMs,
                 popupLeftFontSizeSp = popupLeftFontSizeSp,
-                popupRightFontSizeSp = popupRightFontSizeSp
+                popupRightFontSizeSp = popupRightFontSizeSp,
+                inPlaceBlocks = effectiveInPlaceBlocks
             )
         }
     }
 
     /**
-     * Processes a captured full video frame (from OffscreenGlFrameGrabber or StreamActivity PixelCopy).
+     * Processes a captured full video frame off-thread (never stalls GL/UI thread on Galaxy A14).
      * Takes ownership of [capturedBitmap] and recycles it when finished.
      */
     fun processCapturedFrame(capturedBitmap: Bitmap, skipPopups: Boolean = false) {
@@ -604,13 +740,62 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             return
         }
         isCapturing = true
+        ocrPrepHandler.post {
+            processCapturedFrameWorker(capturedBitmap, skipPopups)
+        }
+    }
 
-        val isPopupSettling = pendingPopupLeftCandidate.isNotEmpty() || pendingPopupRightCandidate.isNotEmpty()
+    private fun computeRegionLumaFingerprint(bmp: Bitmap, rx: Int, ry: Int, rw: Int, rh: Int): IntArray {
+        val cols = 8
+        val rows = 4
+        val out = IntArray(cols * rows)
+        val safeW = rw.coerceAtLeast(1)
+        val safeH = rh.coerceAtLeast(1)
+        val maxX = (bmp.width - 1).coerceAtLeast(0)
+        val maxY = (bmp.height - 1).coerceAtLeast(0)
+        var idx = 0
+        for (r in 0 until rows) {
+            val py = (ry + ((r + 0.5f) / rows * safeH).toInt()).coerceIn(0, maxY)
+            for (c in 0 until cols) {
+                val px = (rx + ((c + 0.5f) / cols * safeW).toInt()).coerceIn(0, maxX)
+                val pixel = bmp.getPixel(px, py)
+                val red = (pixel shr 16) and 0xFF
+                val green = (pixel shr 8) and 0xFF
+                val blue = pixel and 0xFF
+                out[idx++] = (red * 30 + green * 59 + blue * 11) / 100
+            }
+        }
+        return out
+    }
+
+    private fun meanLumaDiff(a: IntArray?, b: IntArray): Float {
+        if (a == null || a.size != b.size) return 255f
+        var sum = 0
+        for (i in a.indices) {
+            sum += kotlin.math.abs(a[i] - b[i])
+        }
+        return sum.toFloat() / a.size
+    }
+
+    private fun processCapturedFrameWorker(capturedBitmap: Bitmap, skipPopups: Boolean) {
+        if (isDestroyed || isTranslatingPaused || capturedBitmap.isRecycled) {
+            if (!capturedBitmap.isRecycled) capturedBitmap.recycle()
+            isCapturing = false
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val isAutoHudInPlace = isPopupZonesMode && popupDisplayMode == "IN_PLACE"
+        val isManualPopupCards = isPopupZonesMode && popupDisplayMode == "CARDS"
+        val isPopupSettling = pendingPopupLeftCandidate.isNotEmpty() ||
+            pendingPopupRightCandidate.isNotEmpty() ||
+            pendingAutoHudCandidates.isNotEmpty()
         val shouldScanPopupsThisTick = !skipPopups && isPopupZonesMode &&
             (isPopupSettling || (++captureFrameCounter % 2 == 0))
 
         var leftPopupBmp: Bitmap? = null
         var rightPopupBmp: Bitmap? = null
+        var autoHudBmp: Bitmap? = null
         try {
             val w = capturedBitmap.width
             val h = capturedBitmap.height
@@ -625,28 +810,74 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             val cropW = (w * cropWidthNorm).toInt().coerceIn(40, (w - cropX).coerceAtLeast(1))
             val cropH = (h * cropHeightNorm).toInt().coerceIn(30, (h - cropY).coerceAtLeast(1))
 
-            val subBitmap = Bitmap.createBitmap(capturedBitmap, cropX, cropY, cropW, cropH)
+            // Fast Pixel-Diff Skip for main subtitle region (massive CPU savings on Galaxy A14)
+            val subFp = computeRegionLumaFingerprint(capturedBitmap, cropX, cropY, cropW, cropH)
+            val skipSubOcr = meanLumaDiff(lastSubFingerprint, subFp) < 3.2f && (now - lastSubOcrMs) < 3000L
+            val subBitmap = if (!skipSubOcr) {
+                lastSubFingerprint = subFp
+                lastSubOcrMs = now
+                Bitmap.createBitmap(capturedBitmap, cropX, cropY, cropW, cropH)
+            } else {
+                null
+            }
 
             if (shouldScanPopupsThisTick) {
-                if (isPopupLeftEnabled && !isScanningPopupLeft) {
-                    isScanningPopupLeft = true
-                    leftPopupBmp = cropPopupZoneBitmap(capturedBitmap, StreamActivity.PopupSide.LEFT)
-                    if (leftPopupBmp == null) isScanningPopupLeft = false
-                }
-                if (isPopupRightEnabled && !isScanningPopupRight) {
-                    isScanningPopupRight = true
-                    rightPopupBmp = cropPopupZoneBitmap(capturedBitmap, StreamActivity.PopupSide.RIGHT)
-                    if (rightPopupBmp == null) isScanningPopupRight = false
+                if (isAutoHudInPlace && !isScanningAutoHud) {
+                    // Check coarse HUD pixel-diff; skip ML Kit if entire HUD area is static & no pending settle
+                    val hudFp = computeRegionLumaFingerprint(capturedBitmap, 0, 0, w, (h * 0.78f).toInt().coerceAtLeast(1))
+                    val hudStatic = meanLumaDiff(lastHudFingerprint, hudFp) < 2.8f &&
+                        pendingAutoHudCandidates.isEmpty() &&
+                        (now - lastHudOcrMs) < 2200L
+                    if (!hudStatic) {
+                        lastHudFingerprint = hudFp
+                        lastHudOcrMs = now
+                        isScanningAutoHud = true
+                        // Cap Auto-HUD OCR bitmap to max 1280x720 for blazing fast single-pass ML Kit even on A14
+                        autoHudBmp = if (w > 1280) {
+                            val targetW = 1280
+                            val targetH = (h * 1280f / w).toInt().coerceAtLeast(1)
+                            Bitmap.createScaledBitmap(capturedBitmap, targetW, targetH, true)
+                        } else {
+                            capturedBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                        }
+                    } else {
+                        // Still refresh stale active overlays expiration check on static frames
+                        mainHandler.post { pruneExpiredInPlaceOverlays(now) }
+                    }
+                } else if (isManualPopupCards) {
+                    if (isPopupLeftEnabled && !isScanningPopupLeft) {
+                        isScanningPopupLeft = true
+                        leftPopupBmp = cropPopupZoneBitmap(capturedBitmap, StreamActivity.PopupSide.LEFT)
+                        if (leftPopupBmp == null) isScanningPopupLeft = false
+                    }
+                    if (isPopupRightEnabled && !isScanningPopupRight) {
+                        isScanningPopupRight = true
+                        rightPopupBmp = cropPopupZoneBitmap(capturedBitmap, StreamActivity.PopupSide.RIGHT)
+                        if (rightPopupBmp == null) isScanningPopupRight = false
+                    }
                 }
             }
 
             if (!capturedBitmap.isRecycled) capturedBitmap.recycle()
 
+            autoHudBmp?.let {
+                processAutoHudInPlaceFrame(
+                    frameBmp = it,
+                    subCropLeft = cropLeftNorm,
+                    subCropTop = cropTopNorm,
+                    subCropRight = (cropLeftNorm + cropWidthNorm).coerceAtMost(1f)
+                )
+            }
             leftPopupBmp?.let { processPopupZoneBitmap(StreamActivity.PopupSide.LEFT, it) }
             rightPopupBmp?.let { processPopupZoneBitmap(StreamActivity.PopupSide.RIGHT, it) }
 
-            val ocrBitmap = if (cropW < 700) {
-                val scaled = Bitmap.createScaledBitmap(subBitmap, cropW * 2, cropH * 2, true)
+            if (subBitmap == null) {
+                isCapturing = false
+                return
+            }
+
+            val ocrBitmap = if (cropW < 640) {
+                val scaled = Bitmap.createScaledBitmap(subBitmap, (cropW * 1.5f).toInt(), (cropH * 1.5f).toInt(), true)
                 subBitmap.recycle()
                 scaled
             } else {
@@ -685,9 +916,331 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         } catch (e: Exception) {
             Log.w(TAG, "processCapturedFrame error: ${e.message}")
             if (!capturedBitmap.isRecycled) capturedBitmap.recycle()
+            autoHudBmp?.let { if (!it.isRecycled) it.recycle(); isScanningAutoHud = false }
             leftPopupBmp?.let { if (!it.isRecycled) it.recycle(); isScanningPopupLeft = false }
             rightPopupBmp?.let { if (!it.isRecycled) it.recycle(); isScanningPopupRight = false }
             isCapturing = false
+        }
+    }
+
+    // ==================== AUTO-HUD IN-PLACE OVERLAY + ANTI-3D SIGN FILTER ====================
+
+    private fun sampleBlockOverlayColors(bmp: Bitmap, l: Int, t: Int, r: Int, b: Int, zone: String): Pair<String, String> {
+        return try {
+            val maxX = (bmp.width - 1).coerceAtLeast(0)
+            val maxY = (bmp.height - 1).coerceAtLeast(0)
+            val pts = listOf(
+                (l - 4).coerceIn(0, maxX) to (t + (b - t) / 2).coerceIn(0, maxY),
+                (r + 4).coerceIn(0, maxX) to (t + (b - t) / 2).coerceIn(0, maxY),
+                (l + (r - l) / 2).coerceIn(0, maxX) to (t - 4).coerceIn(0, maxY),
+                (l + (r - l) / 2).coerceIn(0, maxX) to (b + 4).coerceIn(0, maxY)
+            )
+            var sumLuma = 0
+            for ((px, py) in pts) {
+                val c = bmp.getPixel(px, py)
+                val luma = (((c shr 16) and 0xFF) * 30 + ((c shr 8) and 0xFF) * 59 + (c and 0xFF) * 11) / 100
+                sumLuma += luma
+            }
+            val avgLuma = sumLuma / pts.size
+            when {
+                avgLuma >= 158 -> "#F0F5FC" to "#1B2A3A" // Light phone chat / light card -> soft white cover + dark text
+                zone == "TOP" -> "#141824" to "#FFE082"  // Mission banner -> deep charcoal + warm gold text
+                else -> "#12151E" to "#FFFFFF"           // Dark tutorial / dark phone UI -> deep charcoal + crisp white
+            }
+        } catch (_: Exception) {
+            if (zone == "TOP") "#141824" to "#FFE082" else "#12151E" to "#FFFFFF"
+        }
+    }
+
+    private fun isBlockHorizontalHud(block: com.google.mlkit.vision.text.Text.TextBlock, frameH: Int): Boolean {
+        val lines = block.lines
+        if (lines.isEmpty()) return false
+        var tiltedCount = 0
+        for (line in lines) {
+            val cp = line.cornerPoints
+            if (cp != null && cp.size >= 2) {
+                val dx = (cp[1].x - cp[0].x).toDouble()
+                val dy = (cp[1].y - cp[0].y).toDouble()
+                if (kotlin.math.abs(dx) > 8.0) {
+                    val angleDeg = kotlin.math.abs(Math.toDegrees(kotlin.math.atan2(dy, dx)))
+                    if (angleDeg > 8.5) tiltedCount++
+                }
+            }
+            val lb = line.boundingBox ?: continue
+            val lhNorm = lb.height().toFloat() / frameH.coerceAtLeast(1)
+            if (lhNorm < 0.011f || lhNorm > 0.085f) return false
+        }
+        return tiltedCount * 2 <= lines.size
+    }
+
+    private fun processAutoHudInPlaceFrame(
+        frameBmp: Bitmap,
+        subCropLeft: Float,
+        subCropTop: Float,
+        subCropRight: Float
+    ) {
+        val fw = frameBmp.width
+        val fh = frameBmp.height
+        val image = InputImage.fromBitmap(frameBmp, 0)
+        textRecognizer.process(image)
+            .addOnSuccessListener { visionText ->
+                if (!isPopupZonesMode || popupDisplayMode != "IN_PLACE" || isDestroyed || isTranslatingPaused) {
+                    return@addOnSuccessListener
+                }
+                val now = System.currentTimeMillis()
+
+                data class RawHudPiece(
+                    val zone: String,
+                    val left: Int,
+                    val top: Int,
+                    val right: Int,
+                    val bottom: Int,
+                    val text: String
+                )
+
+                val rawPieces = mutableListOf<RawHudPiece>()
+                val bottomExcludeTop = minOf(subCropTop - 0.03f, 0.72f)
+
+                for (block in visionText.textBlocks) {
+                    val bb = block.boundingBox ?: continue
+                    val l = bb.left.toFloat() / fw
+                    val t = bb.top.toFloat() / fh
+                    val r = bb.right.toFloat() / fw
+                    val b = bb.bottom.toFloat() / fh
+                    val cx = (l + r) * 0.5f
+                    val cy = (t + b) * 0.5f
+                    val bw = r - l
+                    val bh = b - t
+
+                    // 1. STRICTLY EXCLUDE bottom subtitle zone so bottom subtitles are never duplicated
+                    if (cy >= bottomExcludeTop && cx in (subCropLeft - 0.06f)..(subCropRight + 0.06f)) continue
+                    if (b >= 0.96f || t <= 0.01f) continue
+
+                    // 2. Reject overly narrow vertical strips (typically 3D signs / street poles)
+                    if (block.lines.size == 1 && bh > bw * 1.25f) continue
+
+                    // 3. Anti-3D Perspective / Tilt check
+                    if (!isBlockHorizontalHud(block, fh)) continue
+
+                    // 4. Classify into HUD Anchor Zones — automatically skips center 3D playfield (billboards/signs!)
+                    val zone = when {
+                        isPopupLeftEnabled && l < 0.36f && r <= 0.50f && t >= 0.02f && b <= 0.68f -> "LEFT"
+                        isPopupRightEnabled && r > 0.62f && l >= 0.50f && t >= 0.04f && b <= 0.94f -> "RIGHT"
+                        isAutoHudMissionEnabled && t >= 0.02f && b <= 0.22f && l >= 0.14f && r <= 0.86f -> "TOP"
+                        else -> null
+                    } ?: continue
+
+                    val cleaned = fixOcrText(
+                        block.text.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
+                    )
+                    if (cleaned.length < 4) continue
+                    rawPieces.add(RawHudPiece(zone, bb.left, bb.top, bb.right, bb.bottom, cleaned))
+                }
+
+                // Merge vertically adjacent blocks in the SAME zone (e.g., multi-paragraph tutorial or phone chat)
+                val merged = mutableListOf<RawHudPiece>()
+                val sorted = rawPieces.sortedWith(compareBy<RawHudPiece> { it.zone }.thenBy { it.top }.thenBy { it.left })
+                for (p in sorted) {
+                    val idx = merged.indexOfLast { existing ->
+                        if (existing.zone != p.zone) return@indexOfLast false
+                        val vGap = (p.top - existing.bottom).toFloat() / fh
+                        val overlapX = (minOf(existing.right, p.right) - maxOf(existing.left, p.left)).toFloat()
+                        val minW = minOf(existing.right - existing.left, p.right - p.left).coerceAtLeast(1).toFloat()
+                        vGap in -0.02f..0.042f && (overlapX / minW) >= 0.35f
+                    }
+                    if (idx >= 0) {
+                        val ex = merged[idx]
+                        merged[idx] = RawHudPiece(
+                            zone = ex.zone,
+                            left = minOf(ex.left, p.left),
+                            top = minOf(ex.top, p.top),
+                            right = maxOf(ex.right, p.right),
+                            bottom = maxOf(ex.bottom, p.bottom),
+                            text = "${ex.text} ${p.text}".replace(Regex("\\s+"), " ").trim()
+                        )
+                    } else {
+                        merged.add(p)
+                    }
+                }
+
+                // Filter out noise / HUD counters / duplicates of main subtitle
+                val detected = merged.mapNotNull { m ->
+                    val txt = if (m.zone == "LEFT" || m.zone == "TOP") normalizeLeftPopupButtons(m.text) else m.text
+                    if (!isValidPopupText(txt)) return@mapNotNull null
+                    if (lastTranslatedEnglish.isNotEmpty() && isSimilarText(txt, lastTranslatedEnglish)) return@mapNotNull null
+                    val (bgHex, fgHex) = sampleBlockOverlayColors(frameBmp, m.left, m.top, m.right, m.bottom, m.zone)
+                    AutoHudCandidate(
+                        zone = m.zone,
+                        leftNorm = (m.left.toFloat() / fw).coerceIn(0.01f, 0.92f),
+                        topNorm = (m.top.toFloat() / fh).coerceIn(0.01f, 0.92f),
+                        widthNorm = ((m.right - m.left).toFloat() / fw).coerceIn(0.08f, 0.56f),
+                        heightNorm = ((m.bottom - m.top).toFloat() / fh).coerceIn(0.03f, 0.45f),
+                        text = txt,
+                        bgColorHex = bgHex,
+                        textColorHex = fgHex,
+                        stableTicks = 1,
+                        firstSeenMs = now,
+                        lastSeenMs = now
+                    )
+                }.take(5)
+
+                mainHandler.post {
+                    reconcileAutoHudCandidates(detected, now)
+                }
+            }
+            .addOnCompleteListener {
+                if (!frameBmp.isRecycled) frameBmp.recycle()
+                isScanningAutoHud = false
+            }
+    }
+
+    private fun reconcileAutoHudCandidates(detected: List<AutoHudCandidate>, now: Long) {
+        if (isDestroyed || isTranslatingPaused || !isPopupZonesMode || popupDisplayMode != "IN_PLACE") return
+
+        var stateDirty = false
+        val matchedActiveIndices = mutableSetOf<Int>()
+        val nextPending = mutableListOf<AutoHudCandidate>()
+
+        for (cand in detected) {
+            val candCx = cand.leftNorm + cand.widthNorm * 0.5f
+            val candCy = cand.topNorm + cand.heightNorm * 0.5f
+
+            // 1. Check if this matches an already-visible active in-place overlay at the same anchor
+            val activeIdx = activeInPlaceEntries.indexOfFirst { entry ->
+                val blk = entry.block
+                val blkCx = blk.leftNorm + blk.widthNorm * 0.5f
+                val blkCy = blk.topNorm + blk.heightNorm * 0.5f
+                blk.zone == cand.zone &&
+                    kotlin.math.abs(blkCx - candCx) <= 0.045f &&
+                    kotlin.math.abs(blkCy - candCy) <= 0.045f &&
+                    isNearlyIdenticalPopupText(blk.english, cand.text)
+            }
+            if (activeIdx >= 0) {
+                matchedActiveIndices.add(activeIdx)
+                activeInPlaceEntries[activeIdx].lastSeenMs = now
+                continue
+            }
+
+            // 2. Anti-3D Sign 2-Frame Stability Check:
+            // Must remain at the exact same screen coordinates (±3%) across 2 consecutive scans!
+            val prevPending = pendingAutoHudCandidates.firstOrNull { prev ->
+                val pCx = prev.leftNorm + prev.widthNorm * 0.5f
+                val pCy = prev.topNorm + prev.heightNorm * 0.5f
+                prev.zone == cand.zone &&
+                    kotlin.math.abs(pCx - candCx) <= 0.03f &&
+                    kotlin.math.abs(pCy - candCy) <= 0.03f &&
+                    kotlin.math.abs(prev.widthNorm - cand.widthNorm) <= 0.06f &&
+                    isNearlyIdenticalPopupText(prev.text, cand.text)
+            }
+
+            if (prevPending != null) {
+                val ticks = prevPending.stableTicks + 1
+                val bestText = if (cand.text.length >= prevPending.text.length) cand.text else prevPending.text
+                val updated = cand.copy(
+                    text = bestText,
+                    stableTicks = ticks,
+                    firstSeenMs = prevPending.firstSeenMs,
+                    lastSeenMs = now
+                )
+                val requiredTicks = if (isFilterPopupHudEnabled) 2 else 1
+                if (ticks >= requiredTicks) {
+                    if (!hasDanglingMidWordTypingTail(bestText) || (now - updated.firstSeenMs) >= 1400L) {
+                        val key = "${updated.zone}:${bestText.lowercase().take(48)}"
+                        if (translatingInPlaceKeys.add(key)) {
+                            translateAndShowInPlaceBlock(updated, key)
+                        }
+                    } else {
+                        nextPending.add(updated)
+                    }
+                } else {
+                    nextPending.add(updated)
+                }
+            } else {
+                nextPending.add(cand)
+            }
+        }
+
+        // Replace pending list with fresh candidates (prevents stale moving 3D signs from sticking around)
+        pendingAutoHudCandidates.clear()
+        pendingAutoHudCandidates.addAll(nextPending)
+
+        // Expire active blocks that disappeared from the screen
+        if (pruneExpiredInPlaceOverlays(now)) {
+            stateDirty = true
+        }
+        if (stateDirty) {
+            publishStateAndSyncTv()
+        }
+    }
+
+    private fun pruneExpiredInPlaceOverlays(now: Long): Boolean {
+        val before = activeInPlaceEntries.size
+        activeInPlaceEntries.removeAll { entry ->
+            val unseenForMs = now - entry.lastSeenMs
+            val ageMs = now - entry.createdMs
+            unseenForMs >= 2200L || ageMs >= (popupHoldDurationMs + 8000L)
+        }
+        val changed = activeInPlaceEntries.size != before
+        if (changed) publishStateAndSyncTv()
+        return changed
+    }
+
+    private fun translateAndShowInPlaceBlock(cand: AutoHudCandidate, dedupKey: String) {
+        engineScope.launch {
+            try {
+                val thai = if (cand.zone == "LEFT" || cand.zone == "TOP") {
+                    val (protectedEn, btnTokens) = protectPsButtonsForTranslation(cand.text)
+                    val rawThai = translateToThai(protectedEn, isPopup = true).trim()
+                    restorePsButtonsAfterTranslation(rawThai, btnTokens)
+                } else {
+                    translateToThai(cand.text, isPopup = true).trim()
+                }
+                if (thai.isEmpty() || isDestroyed || isTranslatingPaused || !isPopupZonesMode || popupDisplayMode != "IN_PLACE") {
+                    return@launch
+                }
+
+                previewInPlaceBlocks = null
+                mainHandler.removeCallbacks(clearInPlacePreviewRunnable)
+
+                val now = System.currentTimeMillis()
+                val newBlock = InPlaceOverlayBlock(
+                    id = "${cand.zone}_${(cand.leftNorm * 100).toInt()}_${(cand.topNorm * 100).toInt()}",
+                    leftNorm = cand.leftNorm,
+                    topNorm = cand.topNorm,
+                    widthNorm = cand.widthNorm,
+                    heightNorm = cand.heightNorm,
+                    english = cand.text,
+                    thai = thai,
+                    zone = cand.zone,
+                    bgColorHex = cand.bgColorHex,
+                    textColorHex = cand.textColorHex
+                )
+
+                // Replace any overlapping block in the same zone
+                val newCx = newBlock.leftNorm + newBlock.widthNorm * 0.5f
+                val newCy = newBlock.topNorm + newBlock.heightNorm * 0.5f
+                activeInPlaceEntries.removeAll { existing ->
+                    val b = existing.block
+                    val exCx = b.leftNorm + b.widthNorm * 0.5f
+                    val exCy = b.topNorm + b.heightNorm * 0.5f
+                    (b.zone == newBlock.zone &&
+                        kotlin.math.abs(exCx - newCx) <= 0.14f &&
+                        kotlin.math.abs(exCy - newCy) <= 0.12f) ||
+                        isSimilarThai(b.thai, newBlock.thai)
+                }
+                activeInPlaceEntries.add(ActiveInPlaceEntry(newBlock, lastSeenMs = now, createdMs = now))
+                while (activeInPlaceEntries.size > 4) {
+                    activeInPlaceEntries.removeAt(0)
+                }
+                publishStateAndSyncTv()
+
+                if (isPopupTtsEnabled) {
+                    val side = if (cand.zone == "RIGHT") StreamActivity.PopupSide.RIGHT else StreamActivity.PopupSide.LEFT
+                    speakPopupTranslation(side, cand.text, thai)
+                }
+            } finally {
+                translatingInPlaceKeys.remove(dedupKey)
+            }
         }
     }
 
@@ -820,21 +1373,15 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             val cropW = (w * widthNorm).toInt().coerceIn(40, (w - cropX).coerceAtLeast(1))
             val cropH = (h * heightNorm).toInt().coerceIn(30, (h - cropY).coerceAtLeast(1))
 
-            val cropped = Bitmap.createBitmap(fullBitmap, cropX, cropY, cropW, cropH)
-            if (cropW < 520) {
-                val scaled = Bitmap.createScaledBitmap(cropped, (cropW * 1.5f).toInt(), (cropH * 1.5f).toInt(), true)
-                cropped.recycle()
-                scaled
-            } else {
-                cropped
-            }
+            // Avoid redundant 1.5x pre-upscaling (preparePopupBitmapForOcr scales cleanly once)
+            Bitmap.createBitmap(fullBitmap, cropX, cropY, cropW, cropH)
         } catch (_: Exception) {
             null
         }
     }
 
     private fun preparePopupBitmapForOcr(src: Bitmap): Bitmap {
-        val scale = if (src.width < 900) 2 else 1
+        val scale = if (src.width < 600) 2 else 1
         val scaledW = (src.width * scale).coerceAtLeast(1)
         val scaledH = (src.height * scale).coerceAtLeast(1)
         val pad = 24
@@ -1880,6 +2427,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         try { popupChimeToneGenerator?.release() } catch (_: Exception) {}
         try { textRecognizer.close() } catch (_: Exception) {}
         try { translationCacheDb.close() } catch (_: Exception) {}
+        try { ocrPrepThread.quitSafely() } catch (_: Exception) {}
         engineScope.cancel()
     }
 }

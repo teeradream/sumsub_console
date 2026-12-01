@@ -35,6 +35,8 @@ import com.metallic.chiaki.session.StreamStateCreateError
 import com.metallic.chiaki.session.StreamStateIdle
 import com.metallic.chiaki.session.StreamStateLoginPinRequest
 import com.metallic.chiaki.session.StreamStateQuit
+import com.metallic.chiaki.tibansub.ui.presettings.EffectivePerformanceTier
+import com.metallic.chiaki.tibansub.ui.presettings.PreSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -152,6 +154,10 @@ class PsBackgroundService : Service() {
             activeInstance?.engine?.previewPopupStyle(side, verticalPercent, fontSizeSp)
         }
 
+        fun previewInPlaceSample() {
+            activeInstance?.engine?.previewInPlaceSample()
+        }
+
         fun notifyCropBoxChanged() {
             activeInstance?.engine?.resetPopupCacheAfterCropChange()
         }
@@ -182,6 +188,8 @@ class PsBackgroundService : Service() {
     private var currentConsoleName: String = "PlayStation"
     private var isGameAudioMuted: Boolean = true
     private var lastNotifUpdateMs: Long = 0L
+    @Volatile
+    private var activePerfTier: EffectivePerformanceTier = EffectivePerformanceTier.BALANCED
 
     private val sessionStateObserver = Observer<StreamState> { s ->
         handleStreamStateChanged(s)
@@ -195,7 +203,7 @@ class PsBackgroundService : Service() {
             if (connected && eng != null && !eng.isCapturing && !eng.isTranslatingPaused) {
                 captureNextFrame(eng)
             }
-            mainHandler.postDelayed(this, 350L)
+            mainHandler.postDelayed(this, activePerfTier.captureIntervalMs)
         }
     }
 
@@ -275,9 +283,10 @@ class PsBackgroundService : Service() {
             }
         }
 
-        // Grab at stream resolution (up to 1920x1080) so small top-left tutorial popups stay razor-sharp for OCR
-        val grabW = connectInfo.videoProfile.width.coerceIn(640, 1920)
-        val grabH = connectInfo.videoProfile.height.coerceIn(360, 1080)
+        // Resolve device performance tier (e.g. LITE 720p/600ms on Galaxy A14, FLAGSHIP 1080p/350ms on S26)
+        activePerfTier = PreSettingsRepository.resolvePerformanceTier(applicationContext)
+        val grabW = connectInfo.videoProfile.width.coerceIn(640, activePerfTier.maxGrabWidth)
+        val grabH = connectInfo.videoProfile.height.coerceIn(360, activePerfTier.maxGrabHeight)
         val grabber = OffscreenGlFrameGrabber(grabW, grabH)
         offscreenGrabber = grabber
 
@@ -464,6 +473,7 @@ class PsBackgroundService : Service() {
     }
 
     fun reloadSettingsLive() {
+        activePerfTier = PreSettingsRepository.resolvePerformanceTier(applicationContext)
         val cropPrefs = getSharedPreferences("ps_translator_crop", Context.MODE_PRIVATE)
         val muted = cropPrefs.getBoolean("game_audio_muted", isGameAudioMuted)
         isGameAudioMuted = muted

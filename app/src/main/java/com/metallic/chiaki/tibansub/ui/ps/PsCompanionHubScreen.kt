@@ -863,157 +863,221 @@ private fun SubtitleLiveSettingsCard(
             colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
         )
 
-        // Left & Right Popup Zones + LIVE TV PREVIEW Sliders!
+        // Auto-HUD In-Place Overlay vs Manual Left/Right Popup Cards
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "กรอบป๊อปอัปซ้าย–ขวา (ลากแถบเพื่อดูตัวอย่างกรอบขยับบนทีวีสด)",
+            text = "แปลข้อความป๊อปอัป / HUD อัตโนมัติ (ยกเว้นซับด้านล่าง)",
             fontFamily = TibanPromptFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             color = TibanColors.AccentPink
         )
         LiquidGlassToggleRow(
-            title = "เปิดโหมดป๊อปอัปอัตโนมัติ ซ้าย/ขวา",
-            subtitle = "แปลกล่องคำแนะนำฝั่งซ้าย และแชทมือถือฝั่งขวาอัตโนมัติ",
+            title = "เปิดแปลข้อความป๊อปอัป / คำแนะนำ / มือถือในเกม",
+            subtitle = "เลือกสลับได้ตลอดระหว่าง แปลทับประโยคจริง (Auto-HUD) หรือ การ์ดแยกซ้าย–ขวา",
             checked = settings.popupZonesMode,
             onCheckedChange = { onUpdate(settings.copy(popupZonesMode = it)) }
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "รูปแบบการแสดงผล (สลับได้ทันที):",
+            fontFamily = TibanPromptFontFamily,
+            fontSize = 12.5.sp,
+            color = TibanColors.TextSecondary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             LiquidGlassSelectablePill(
-                label = if (settings.popupLeftEnabled) "กล่องซ้าย: เปิด" else "กล่องซ้าย: ปิด",
-                selected = settings.popupLeftEnabled,
-                onClick = { onUpdate(settings.copy(popupLeftEnabled = !settings.popupLeftEnabled)) },
+                label = "แปลทับประโยคจริง",
+                selected = settings.popupDisplayMode == "IN_PLACE",
+                onClick = { onUpdate(settings.copy(popupDisplayMode = "IN_PLACE", popupZonesMode = true)) },
                 modifier = Modifier.weight(1f)
             )
             LiquidGlassSelectablePill(
-                label = if (settings.popupRightEnabled) "กล่องขวา: เปิด" else "กล่องขวา: ปิด",
-                selected = settings.popupRightEnabled,
-                onClick = { onUpdate(settings.copy(popupRightEnabled = !settings.popupRightEnabled)) },
+                label = "การ์ดซ้าย–ขวา",
+                selected = settings.popupDisplayMode == "CARDS",
+                onClick = { onUpdate(settings.copy(popupDisplayMode = "CARDS", popupZonesMode = true)) },
                 modifier = Modifier.weight(1f)
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        if (settings.popupDisplayMode == "IN_PLACE") {
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "ขนาดฟอนต์กล่องซ้าย: ${settings.popupLeftFontSizeSp} sp",
+                text = "Auto-HUD: สแกนอัตโนมัติ (คำแนะนำซ้าย / มือถือขวา / ภารกิจบน) และแปะแปลทับประโยคนั้นเลยทั้งบนทีวีและมือถือ ไม่ต้องลากกรอบ + ตัดซับด้านล่างและป้ายฉาก 3D ออกอัตโนมัติ",
+                fontFamily = TibanPromptFontFamily,
+                fontSize = 11.5.sp,
+                color = TibanColors.AccentCyan
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassSelectablePill(
+                    label = if (settings.popupLeftEnabled) "ซ้าย: เปิด" else "ซ้าย: ปิด",
+                    selected = settings.popupLeftEnabled,
+                    onClick = { onUpdate(settings.copy(popupLeftEnabled = !settings.popupLeftEnabled)) },
+                    modifier = Modifier.weight(1f)
+                )
+                LiquidGlassSelectablePill(
+                    label = if (settings.popupRightEnabled) "มือถือขวา: เปิด" else "มือถือขวา: ปิด",
+                    selected = settings.popupRightEnabled,
+                    onClick = { onUpdate(settings.copy(popupRightEnabled = !settings.popupRightEnabled)) },
+                    modifier = Modifier.weight(1f)
+                )
+                LiquidGlassSelectablePill(
+                    label = if (settings.autoHudMissionEnabled) "ภารกิจบน: เปิด" else "ภารกิจบน: ปิด",
+                    selected = settings.autoHudMissionEnabled,
+                    onClick = { onUpdate(settings.copy(autoHudMissionEnabled = !settings.autoHudMissionEnabled)) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            LiquidGlassSelectablePill(
+                label = "ทดสอบตัวอย่างแปลทับตำแหน่งจริงบนทีวีสด",
+                selected = false,
+                onClick = { PsBackgroundService.previewInPlaceSample() },
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
+                LiquidGlassSelectablePill(
+                    label = if (settings.popupLeftEnabled) "กล่องซ้าย: เปิด" else "กล่องซ้าย: ปิด",
+                    selected = settings.popupLeftEnabled,
+                    onClick = { onUpdate(settings.copy(popupLeftEnabled = !settings.popupLeftEnabled)) },
+                    modifier = Modifier.weight(1f)
+                )
+                LiquidGlassSelectablePill(
+                    label = if (settings.popupRightEnabled) "กล่องขวา: เปิด" else "กล่องขวา: ปิด",
+                    selected = settings.popupRightEnabled,
+                    onClick = { onUpdate(settings.copy(popupRightEnabled = !settings.popupRightEnabled)) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "ขนาดฟอนต์กล่องซ้าย: ${settings.popupLeftFontSizeSp} sp",
+                    fontFamily = TibanPromptFontFamily,
+                    fontSize = 12.5.sp,
+                    color = TibanColors.AccentCyan
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LiquidGlassSelectablePill(
+                        label = "- ลด",
+                        selected = false,
+                        onClick = {
+                            val sz = (settings.popupLeftFontSizeSp - 2).coerceIn(10, 48)
+                            onUpdate(settings.copy(popupLeftFontSizeSp = sz))
+                            PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
+                        }
+                    )
+                    LiquidGlassSelectablePill(
+                        label = "+ เพิ่ม",
+                        selected = false,
+                        onClick = {
+                            val sz = (settings.popupLeftFontSizeSp + 2).coerceIn(10, 48)
+                            onUpdate(settings.copy(popupLeftFontSizeSp = sz))
+                            PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
+                        }
+                    )
+                }
+            }
+            Slider(
+                value = settings.popupLeftFontSizeSp.toFloat(),
+                onValueChange = { raw ->
+                    val sz = raw.roundToInt().coerceIn(10, 48)
+                    onUpdate(settings.copy(popupLeftFontSizeSp = sz))
+                    PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
+                },
+                valueRange = 10f..48f,
+                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
+            )
+
+            Text(
+                text = "ตำแหน่งกล่องซ้าย (ขึ้น–ลง): ${settings.popupLeftVerticalPercent}% (โชว์ตัวอย่างบนทีวีขณะเลื่อน)",
                 fontFamily = TibanPromptFontFamily,
                 fontSize = 12.5.sp,
                 color = TibanColors.AccentCyan
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LiquidGlassSelectablePill(
-                    label = "- ลด",
-                    selected = false,
-                    onClick = {
-                        val sz = (settings.popupLeftFontSizeSp - 2).coerceIn(10, 48)
-                        onUpdate(settings.copy(popupLeftFontSizeSp = sz))
-                        PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
-                    }
+            Slider(
+                value = settings.popupLeftVerticalPercent.toFloat(),
+                onValueChange = { raw ->
+                    val pct = raw.roundToInt().coerceIn(0, 100)
+                    onUpdate(settings.copy(popupLeftVerticalPercent = pct))
+                    PsBackgroundService.previewPopupVertical(StreamActivity.PopupSide.LEFT, pct)
+                },
+                valueRange = 0f..100f,
+                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "ขนาดฟอนต์กล่องขวา: ${settings.popupRightFontSizeSp} sp",
+                    fontFamily = TibanPromptFontFamily,
+                    fontSize = 12.5.sp,
+                    color = TibanColors.AccentPink
                 )
-                LiquidGlassSelectablePill(
-                    label = "+ เพิ่ม",
-                    selected = false,
-                    onClick = {
-                        val sz = (settings.popupLeftFontSizeSp + 2).coerceIn(10, 48)
-                        onUpdate(settings.copy(popupLeftFontSizeSp = sz))
-                        PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
-                    }
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LiquidGlassSelectablePill(
+                        label = "- ลด",
+                        selected = false,
+                        onClick = {
+                            val sz = (settings.popupRightFontSizeSp - 2).coerceIn(10, 48)
+                            onUpdate(settings.copy(popupRightFontSizeSp = sz))
+                            PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
+                        }
+                    )
+                    LiquidGlassSelectablePill(
+                        label = "+ เพิ่ม",
+                        selected = false,
+                        onClick = {
+                            val sz = (settings.popupRightFontSizeSp + 2).coerceIn(10, 48)
+                            onUpdate(settings.copy(popupRightFontSizeSp = sz))
+                            PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
+                        }
+                    )
+                }
             }
-        }
-        Slider(
-            value = settings.popupLeftFontSizeSp.toFloat(),
-            onValueChange = { raw ->
-                val sz = raw.roundToInt().coerceIn(10, 48)
-                onUpdate(settings.copy(popupLeftFontSizeSp = sz))
-                PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
-            },
-            valueRange = 10f..48f,
-            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
-        )
+            Slider(
+                value = settings.popupRightFontSizeSp.toFloat(),
+                onValueChange = { raw ->
+                    val sz = raw.roundToInt().coerceIn(10, 48)
+                    onUpdate(settings.copy(popupRightFontSizeSp = sz))
+                    PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
+                },
+                valueRange = 10f..48f,
+                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
+            )
 
-        Text(
-            text = "ตำแหน่งกล่องซ้าย (ขึ้น–ลง): ${settings.popupLeftVerticalPercent}% (โชว์ตัวอย่างบนทีวีขณะเลื่อน)",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 12.5.sp,
-            color = TibanColors.AccentCyan
-        )
-        Slider(
-            value = settings.popupLeftVerticalPercent.toFloat(),
-            onValueChange = { raw ->
-                val pct = raw.roundToInt().coerceIn(0, 100)
-                onUpdate(settings.copy(popupLeftVerticalPercent = pct))
-                PsBackgroundService.previewPopupVertical(StreamActivity.PopupSide.LEFT, pct)
-            },
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
             Text(
-                text = "ขนาดฟอนต์กล่องขวา: ${settings.popupRightFontSizeSp} sp",
+                text = "ตำแหน่งกล่องขวา (ขึ้น–ลง): ${settings.popupRightVerticalPercent}% (โชว์ตัวอย่างบนทีวีขณะเลื่อน)",
                 fontFamily = TibanPromptFontFamily,
                 fontSize = 12.5.sp,
                 color = TibanColors.AccentPink
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LiquidGlassSelectablePill(
-                    label = "- ลด",
-                    selected = false,
-                    onClick = {
-                        val sz = (settings.popupRightFontSizeSp - 2).coerceIn(10, 48)
-                        onUpdate(settings.copy(popupRightFontSizeSp = sz))
-                        PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
-                    }
-                )
-                LiquidGlassSelectablePill(
-                    label = "+ เพิ่ม",
-                    selected = false,
-                    onClick = {
-                        val sz = (settings.popupRightFontSizeSp + 2).coerceIn(10, 48)
-                        onUpdate(settings.copy(popupRightFontSizeSp = sz))
-                        PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
-                    }
-                )
-            }
+            Slider(
+                value = settings.popupRightVerticalPercent.toFloat(),
+                onValueChange = { raw ->
+                    val pct = raw.roundToInt().coerceIn(0, 100)
+                    onUpdate(settings.copy(popupRightVerticalPercent = pct))
+                    PsBackgroundService.previewPopupVertical(StreamActivity.PopupSide.RIGHT, pct)
+                },
+                valueRange = 0f..100f,
+                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
+            )
         }
-        Slider(
-            value = settings.popupRightFontSizeSp.toFloat(),
-            onValueChange = { raw ->
-                val sz = raw.roundToInt().coerceIn(10, 48)
-                onUpdate(settings.copy(popupRightFontSizeSp = sz))
-                PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
-            },
-            valueRange = 10f..48f,
-            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
-        )
 
-        Text(
-            text = "ตำแหน่งกล่องขวา (ขึ้น–ลง): ${settings.popupRightVerticalPercent}% (โชว์ตัวอย่างบนทีวีขณะเลื่อน)",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 12.5.sp,
-            color = TibanColors.AccentPink
-        )
-        Slider(
-            value = settings.popupRightVerticalPercent.toFloat(),
-            onValueChange = { raw ->
-                val pct = raw.roundToInt().coerceIn(0, 100)
-                onUpdate(settings.copy(popupRightVerticalPercent = pct))
-                PsBackgroundService.previewPopupVertical(StreamActivity.PopupSide.RIGHT, pct)
-            },
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
-        )
-
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "เวลาค้างกล่องป๊อปอัป:",
             fontFamily = TibanPromptFontFamily,
@@ -1038,7 +1102,8 @@ private fun SubtitleLiveSettingsCard(
             onCheckedChange = { onUpdate(settings.copy(filterShortUi = it)) }
         )
         LiquidGlassToggleRow(
-            title = "กรอง HUD สั้นๆ ในกล่องป๊อปอัป",
+            title = "กรองป้ายฉาก 3D และ HUD สั้นๆ (Anti-3D Sign)",
+            subtitle = "เช็กพิกัดนิ่ง 2 เฟรมเพื่อกันไม่ให้แปลป้ายถนนหรือป้ายร้านในเกม",
             checked = settings.popupFilterHud,
             onCheckedChange = { onUpdate(settings.copy(popupFilterHud = it)) }
         )
@@ -1341,6 +1406,42 @@ private fun SystemAndBgSettingsCard(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "โปรไฟล์ประสิทธิภาพเครื่อง (แก้กระตุกสำหรับรุ่นเริ่มต้น เช่น Galaxy A14):",
+            fontFamily = TibanPromptFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = TibanColors.AccentCyan
+        )
+        Spacer(modifier = Modifier.height(5.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            listOf(
+                "AUTO" to "อัตโนมัติ",
+                "LITE" to "ประหยัดเครื่อง (A14)",
+                "BALANCED" to "สมดุล",
+                "FLAGSHIP" to "เร็วสุด (เรือธง)"
+            ).forEach { (prof, label) ->
+                LiquidGlassSelectablePill(
+                    label = label,
+                    selected = settings.performanceProfile == prof,
+                    onClick = { onUpdate(settings.copy(performanceProfile = prof)) }
+                )
+            }
+        }
+        Text(
+            text = when (settings.performanceProfile) {
+                "LITE" -> "ประหยัดเครื่อง: จับภาพ 720p ทุก 0.6 วิ • ข้ามเฟรมนิ่ง • ปิดอนิเมชันพื้นหลัง 60fps"
+                "FLAGSHIP" -> "เร็วสุด: จับภาพ 1080p ทุก 0.35 วิ • เหมาะกับชิปเรือธง (S24/S25/S26)"
+                "BALANCED" -> "สมดุล: จับภาพ 720p ทุก 0.45 วิ • ข้ามเฟรมนิ่งอัตโนมัติ"
+                else -> "อัตโนมัติ: ปรับเป็นโหมดประหยัดเครื่องให้อัตโนมัติบนเครื่อง RAM ≤ 4GB"
+            },
+            fontFamily = TibanPromptFontFamily,
+            fontSize = 11.sp,
+            color = TibanColors.TextMuted,
+            modifier = Modifier.padding(top = 4.dp)
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
         Text(
