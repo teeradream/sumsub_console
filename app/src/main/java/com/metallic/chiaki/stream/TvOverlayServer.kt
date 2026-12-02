@@ -185,6 +185,8 @@ class TvOverlayServer(
 				put("zone", blk.zone)
 				put("bg", blk.bgColorHex)
 				put("fg", blk.textColorHex)
+				put("rot", blk.angleDeg.toDouble())
+				put("lines", blk.lineCount)
 			})
 		}
 		val obj = JSONObject().apply {
@@ -556,7 +558,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
     white-space: pre-wrap;
     display: none;
   }
-  /* Auto-HUD In-Place Overlay Layer (covers original English text at exact screen coordinates) */
+  /* GTA 6 Google-Lens Style Exact-Fit In-Place Patch Layer */
   #inplace-layer {
     position: absolute;
     inset: 0;
@@ -565,15 +567,17 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
   }
   .inplace-card {
     position: absolute;
-    padding: 8px 14px;
-    border-radius: 10px;
+    padding: 1px 4px;
+    border-radius: 3px;
     font-family: 'GTAPromptSemiBold', 'GTAPromptLight', 'Noto Sans Thai', 'Leelawadee UI', 'Tahoma', sans-serif;
-    font-weight: 700;
-    line-height: 1.28;
+    font-weight: 600;
+    line-height: 1.16;
     word-wrap: break-word;
-    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.52);
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+    box-shadow: none;
+    border: none;
     box-sizing: border-box;
+    transform-origin: center center;
     display: flex;
     align-items: center;
   }
@@ -832,31 +836,39 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
         if (!b || !b.th) continue;
         var card = document.createElement('div');
         card.className = 'inplace-card';
-        var xPct = Math.max(0.5, Math.min(94, (b.x || 0) * 100 - 0.6));
-        var wPct = Math.max(12, Math.min(68, (b.w || 0.2) * 100 + 2.4));
-        var hPct = Math.max(4.0, Math.min(46, (b.h || 0.05) * 100 + 1.2));
-        var yPct = Math.max(0.5, Math.min(99.2 - hPct, (b.y || 0) * 100 - 0.5));
-        if (xPct + wPct > 99) xPct = Math.max(0.5, 99 - wPct);
+        // Exact Google-Lens bounding box (+0.4% tiny bleed to cover English descenders, NEVER spills outside!)
+        var wPct = Math.max(4.5, Math.min(68, (b.w || 0.16) * 100 + 0.6));
+        var hPct = Math.max(2.2, Math.min(44, (b.h || 0.04) * 100 + 0.6));
+        var xPct = Math.max(0.3, Math.min(99.5 - wPct, (b.x || 0) * 100 - 0.3));
+        var yPct = Math.max(0.3, Math.min(99.5 - hPct, (b.y || 0) * 100 - 0.3));
+
         var pxH = (hPct / 100.0) * 1080;
-        var estLines = Math.max(1, Math.ceil((b.th.length || 12) / Math.max(12, (wPct / 100.0) * 86)));
-        var fontPx = Math.round(Math.max(20, Math.min(34, (pxH / estLines) * 0.64)));
+        var origLines = Math.max(1, b.lines || 1);
+        var startFont = Math.round(Math.max(12, Math.min(30, (pxH / origLines) * 0.74)));
+
         card.style.left = xPct.toFixed(2) + '%';
         card.style.top = yPct.toFixed(2) + '%';
-        card.style.minWidth = wPct.toFixed(2) + '%';
-        card.style.maxWidth = Math.min(76, wPct + 8).toFixed(2) + '%';
-        card.style.minHeight = hPct.toFixed(2) + '%';
-        card.style.fontSize = fontPx + 'px';
-        card.style.background = b.bg || '#12151E';
+        card.style.width = wPct.toFixed(2) + '%';
+        card.style.height = hPct.toFixed(2) + '%';
+        card.style.fontSize = startFont + 'px';
+        card.style.background = b.bg || '#1C2029';
         card.style.color = b.fg || '#FFFFFF';
+        if (b.rot && Math.abs(b.rot) >= 1.5) {
+          card.style.transform = 'rotate(' + Number(b.rot).toFixed(2) + 'deg)';
+        }
         if (b.zone === 'BOTTOM_MISSION') {
           card.style.justifyContent = 'center';
           card.style.textAlign = 'center';
         }
-        if ((b.bg || '').toUpperCase().indexOf('#F') === 0 || (b.bg || '').toUpperCase().indexOf('#E') === 0) {
-          card.style.borderColor = 'rgba(140, 170, 200, 0.72)';
-        }
         card.textContent = b.th;
         inPlaceLayer.appendChild(card);
+
+        // Auto-shrink font so Thai translation fits 100% INSIDE the exact original box (Google Lens style)
+        var f = startFont;
+        while (f > 11 && (card.scrollHeight > card.clientHeight + 2 || card.scrollWidth > card.clientWidth + 2)) {
+          f -= 1;
+          card.style.fontSize = f + 'px';
+        }
       }
     }
   }

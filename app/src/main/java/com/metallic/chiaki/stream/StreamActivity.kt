@@ -754,42 +754,44 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 		for (b in blocks) {
 			if (b.thai.isBlank()) continue
-			val xPx = ((b.leftNorm - 0.006f).coerceIn(0.005f, 0.94f) * parentW).toInt()
-			val minWPx = ((b.widthNorm + 0.024f).coerceIn(0.12f, 0.70f) * parentW).toInt()
-			val maxWPx = ((b.widthNorm + 0.09f).coerceIn(0.18f, 0.76f) * parentW).toInt()
-			val minHPx = ((b.heightNorm + 0.012f).coerceIn(0.040f, 0.46f) * parentH).toInt()
-			val yPx = ((b.topNorm - 0.005f).coerceIn(0.005f, 0.96f) * parentH).toInt()
-				.coerceAtMost((parentH - minHPx - dpToPx(2)).coerceAtLeast(dpToPx(2)))
-			val clampedX = xPx.coerceAtMost((parentW - minWPx - dpToPx(4)).coerceAtLeast(dpToPx(2)))
+			// Exact Google-Lens bounding box (+0.5% bleed, strictly locked inside original box)
+			val boxWPx = ((b.widthNorm + 0.006f).coerceIn(0.045f, 0.68f) * parentW).toInt().coerceAtLeast(dpToPx(24))
+			val boxHPx = ((b.heightNorm + 0.006f).coerceIn(0.022f, 0.44f) * parentH).toInt().coerceAtLeast(dpToPx(14))
+			val xPx = ((b.leftNorm - 0.003f).coerceIn(0.003f, 0.99f) * parentW).toInt()
+				.coerceAtMost((parentW - boxWPx - dpToPx(1)).coerceAtLeast(0))
+			val yPx = ((b.topNorm - 0.003f).coerceIn(0.003f, 0.99f) * parentH).toInt()
+				.coerceAtMost((parentH - boxHPx - dpToPx(1)).coerceAtLeast(0))
 
-			val bgCol = try { Color.parseColor(b.bgColorHex) } catch (_: Exception) { Color.parseColor("#12151E") }
+			val bgCol = try { Color.parseColor(b.bgColorHex) } catch (_: Exception) { Color.parseColor("#1C2029") }
 			val fgCol = try { Color.parseColor(b.textColorHex) } catch (_: Exception) { Color.WHITE }
 			val bgDrawable = android.graphics.drawable.GradientDrawable().apply {
 				shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-				cornerRadius = dpToPx(6).toFloat()
+				cornerRadius = dpToPx(3).toFloat()
 				setColor(bgCol)
-				setStroke(dpToPx(1), Color.argb(56, 255, 255, 255))
 			}
 
-			val estSp = ((minHPx / resources.displayMetrics.scaledDensity) * 0.44f).coerceIn(11f, 18f)
 			val tv = TextView(this).apply {
 				text = b.thai
 				setTextColor(fgCol)
-				setTextSize(TypedValue.COMPLEX_UNIT_SP, estSp)
 				if (subBoldFont != null) setTypeface(subBoldFont, android.graphics.Typeface.BOLD)
 				background = bgDrawable
-				setPadding(dpToPx(7), dpToPx(4), dpToPx(7), dpToPx(4))
-				minWidth = minWPx
-				maxWidth = maxWPx
-				minHeight = minHPx
+				setPadding(dpToPx(3), dpToPx(1), dpToPx(3), dpToPx(1))
+				includeFontPadding = false
 				gravity = if (b.zone == "BOTTOM_MISSION") Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
+				if (kotlin.math.abs(b.angleDeg) >= 1.5f) {
+					rotation = b.angleDeg
+				}
+				androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+					this,
+					7,
+					16,
+					1,
+					TypedValue.COMPLEX_UNIT_SP
+				)
 			}
-			val lp = FrameLayout.LayoutParams(
-				FrameLayout.LayoutParams.WRAP_CONTENT,
-				FrameLayout.LayoutParams.WRAP_CONTENT
-			).apply {
+			val lp = FrameLayout.LayoutParams(boxWPx, boxHPx).apply {
 				gravity = Gravity.TOP or Gravity.START
-				leftMargin = clampedX
+				leftMargin = xPx
 				topMargin = yPx
 			}
 			layer.addView(tv, lp)

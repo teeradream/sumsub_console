@@ -2907,7 +2907,7 @@
                             android:id="@+id/switchAutoHudMission"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="เปิดโซนคำแนะนำภารกิจด้านล่างสุดตรงกลาง (GTA 6)"
+                            android:text="เปิดการ์ดแผนที่เมื่อชี้จุด &amp; ภารกิจล่างสุด (โหมด GTA 6)"
                             android:textColor="#FFE082"
                             android:textSize="12sp"
                             android:checked="true"/>

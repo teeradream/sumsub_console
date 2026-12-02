@@ -47,9 +47,11 @@ data class InPlaceOverlayBlock(
     val heightNorm: Float,
     val english: String,
     val thai: String,
-    val zone: String, // "LEFT" | "RIGHT" | "TOP"
-    val bgColorHex: String = "#12151E",
-    val textColorHex: String = "#FFFFFF"
+    val zone: String, // "LEFT" | "PHONE" | "MAP_TOOLTIP" | "BOTTOM_MISSION"
+    val bgColorHex: String = "#1C2029",
+    val textColorHex: String = "#FFFFFF",
+    val angleDeg: Float = 0f,
+    val lineCount: Int = 1
 )
 
 data class HeadlessOverlaySnapshot(
@@ -192,6 +194,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val text: String,
         val bgColorHex: String,
         val textColorHex: String,
+        val angleDeg: Float = 0f,
+        val lineCount: Int = 1,
         var stableTicks: Int = 1,
         var firstSeenMs: Long = System.currentTimeMillis(),
         var lastSeenMs: Long = System.currentTimeMillis()
@@ -502,49 +506,57 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 id = "preview_left",
                 leftNorm = 0.03f,
                 topNorm = 0.06f,
-                widthNorm = 0.30f,
-                heightNorm = 0.09f,
+                widthNorm = 0.25f,
+                heightNorm = 0.075f,
                 english = "Preview Left",
                 thai = "กด L1 + R1 เพื่อเปิดโหมดโฟกัส (คำแนะนำซ้าย)",
                 zone = "LEFT",
-                bgColorHex = "#141720",
-                textColorHex = "#FFFFFF"
+                bgColorHex = "#1E222B",
+                textColorHex = "#FFFFFF",
+                angleDeg = 0f,
+                lineCount = 2
+            ),
+            InPlaceOverlayBlock(
+                id = "preview_map",
+                leftNorm = 0.42f,
+                topNorm = 0.45f,
+                widthNorm = 0.34f,
+                heightNorm = 0.095f,
+                english = "Preview Map Tooltip",
+                thai = "บิลลี่ นักแข่งวิบากที่เจอในคลับ กำลังวางแผนงานและต้องการคนขับเพิ่มอีกหนึ่งคน",
+                zone = "MAP_TOOLTIP",
+                bgColorHex = "#242834",
+                textColorHex = "#FFFFFF",
+                angleDeg = 0f,
+                lineCount = 3
             ),
             InPlaceOverlayBlock(
                 id = "preview_phone_1",
-                leftNorm = 0.68f,
-                topNorm = 0.44f,
-                widthNorm = 0.26f,
-                heightNorm = 0.09f,
-                english = "Preview Phone 1",
-                thai = "ไบรอัน: เฮ้ย ถึงไหนแล้ว ตำรวจเริ่มมากันเยอะแล้วนะ",
+                leftNorm = 0.69f,
+                topNorm = 0.46f,
+                widthNorm = 0.21f,
+                heightNorm = 0.068f,
+                english = "Preview Phone Gray",
+                thai = "พวกคุณยังอยู่กันไหม? โทรหาฉันด้วยนะ",
                 zone = "PHONE",
-                bgColorHex = "#EDF3FA",
-                textColorHex = "#1B2A3A"
+                bgColorHex = "#D8DCE2",
+                textColorHex = "#16202C",
+                angleDeg = 5.5f,
+                lineCount = 2
             ),
             InPlaceOverlayBlock(
                 id = "preview_phone_2",
-                leftNorm = 0.68f,
+                leftNorm = 0.72f,
                 topNorm = 0.56f,
-                widthNorm = 0.26f,
-                heightNorm = 0.08f,
-                english = "Preview Phone 2",
-                thai = "เจสัน: กำลังไป รอตรงท่าเรือเลย",
+                widthNorm = 0.17f,
+                heightNorm = 0.042f,
+                english = "Preview Phone Blue",
+                thai = "เราโอเคนะแคล",
                 zone = "PHONE",
-                bgColorHex = "#1C2434",
-                textColorHex = "#FFFFFF"
-            ),
-            InPlaceOverlayBlock(
-                id = "preview_bottom_mission",
-                leftNorm = 0.31f,
-                topNorm = 0.91f,
-                widthNorm = 0.38f,
-                heightNorm = 0.055f,
-                english = "Preview Mission",
-                thai = "ขับรถไปที่ท่าเรือเพื่อรับของ (ภารกิจด้านล่างสุด)",
-                zone = "BOTTOM_MISSION",
-                bgColorHex = "#141824",
-                textColorHex = "#FFE082"
+                bgColorHex = "#2672DE",
+                textColorHex = "#FFFFFF",
+                angleDeg = 5.5f,
+                lineCount = 1
             )
         )
         mainHandler.removeCallbacks(clearInPlacePreviewRunnable)
@@ -935,33 +947,92 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         }
     }
 
-    // ==================== AUTO-HUD IN-PLACE OVERLAY + ANTI-3D SIGN FILTER ====================
+    // ==================== GTA 6 GOOGLE-LENS STYLE IN-PLACE OVERLAY ENGINE ====================
 
-    private fun sampleBlockOverlayColors(bmp: Bitmap, l: Int, t: Int, r: Int, b: Int, zone: String): Pair<String, String> {
+    private data class SampledSurface(
+        val r: Int,
+        val g: Int,
+        val b: Int,
+        val luma: Int,
+        val spread: Int,
+        val bgHex: String,
+        val fgHex: String
+    )
+
+    /**
+     * Samples the true median RGB background color & surface uniformity around a text block.
+     * - Blue chat reply bubble -> real blue #2672DE + white text
+     * - Gray phone chat bubble -> real gray #D8DCE2 + dark slate text
+     * - Dark map tooltip / left tutorial card -> real dark charcoal #222630 + crisp white text
+     * - Noisy 3D world texture -> high spread (> 54), automatically rejected!
+     */
+    private fun sampleExactBgSurface(bmp: Bitmap, l: Int, t: Int, r: Int, b: Int, zone: String): SampledSurface {
         return try {
             val maxX = (bmp.width - 1).coerceAtLeast(0)
             val maxY = (bmp.height - 1).coerceAtLeast(0)
+            val w = (r - l).coerceAtLeast(2)
+            val h = (b - t).coerceAtLeast(2)
             val pts = listOf(
-                (l - 4).coerceIn(0, maxX) to (t + (b - t) / 2).coerceIn(0, maxY),
-                (r + 4).coerceIn(0, maxX) to (t + (b - t) / 2).coerceIn(0, maxY),
-                (l + (r - l) / 2).coerceIn(0, maxX) to (t - 4).coerceIn(0, maxY),
-                (l + (r - l) / 2).coerceIn(0, maxX) to (b + 4).coerceIn(0, maxY)
+                (l - 3).coerceIn(0, maxX) to (t + h / 4).coerceIn(0, maxY),
+                (l - 3).coerceIn(0, maxX) to (t + (h * 3) / 4).coerceIn(0, maxY),
+                (r + 3).coerceIn(0, maxX) to (t + h / 4).coerceIn(0, maxY),
+                (r + 3).coerceIn(0, maxX) to (t + (h * 3) / 4).coerceIn(0, maxY),
+                (l + w / 4).coerceIn(0, maxX) to (t - 3).coerceIn(0, maxY),
+                (l + (w * 3) / 4).coerceIn(0, maxX) to (t - 3).coerceIn(0, maxY),
+                (l + w / 4).coerceIn(0, maxX) to (b + 3).coerceIn(0, maxY),
+                (l + (w * 3) / 4).coerceIn(0, maxX) to (b + 3).coerceIn(0, maxY)
             )
-            var sumLuma = 0
-            for ((px, py) in pts) {
-                val c = bmp.getPixel(px, py)
-                val luma = (((c shr 16) and 0xFF) * 30 + ((c shr 8) and 0xFF) * 59 + (c and 0xFF) * 11) / 100
-                sumLuma += luma
+            val rs = IntArray(pts.size)
+            val gs = IntArray(pts.size)
+            val bs = IntArray(pts.size)
+            for (i in pts.indices) {
+                val c = bmp.getPixel(pts[i].first, pts[i].second)
+                rs[i] = (c shr 16) and 0xFF
+                gs[i] = (c shr 8) and 0xFF
+                bs[i] = c and 0xFF
             }
-            val avgLuma = sumLuma / pts.size
-            when {
-                zone == "BOTTOM_MISSION" -> "#12151E" to "#FFE082" // GTA bottom-center mission objective -> charcoal + warm gold
-                avgLuma >= 152 -> "#F0F5FC" to "#1B2A3A"           // Light phone chat / light card -> soft white cover + dark text
-                else -> "#12151E" to "#FFFFFF"                     // Dark tutorial / dark phone UI -> deep charcoal + crisp white
+            val rsSorted = rs.sorted()
+            val gsSorted = gs.sorted()
+            val bsSorted = bs.sorted()
+            val mr = rsSorted[rsSorted.size / 2]
+            val mg = gsSorted[gsSorted.size / 2]
+            val mb = bsSorted[bsSorted.size / 2]
+
+            var devSum = 0
+            for (i in pts.indices) {
+                devSum += kotlin.math.abs(rs[i] - mr) + kotlin.math.abs(gs[i] - mg) + kotlin.math.abs(bs[i] - mb)
             }
+            val spread = devSum / (pts.size * 3)
+            val luma = (mr * 30 + mg * 59 + mb * 11) / 100
+            val bgHex = String.format("#%02X%02X%02X", mr, mg, mb)
+            val fgHex = when {
+                zone == "BOTTOM_MISSION" -> "#FFE082"
+                luma >= 148 -> "#16202C"
+                else -> "#FFFFFF"
+            }
+            SampledSurface(mr, mg, mb, luma, spread, bgHex, fgHex)
         } catch (_: Exception) {
-            if (zone == "BOTTOM_MISSION") "#12151E" to "#FFE082" else "#12151E" to "#FFFFFF"
+            val fg = if (zone == "BOTTOM_MISSION") "#FFE082" else "#FFFFFF"
+            SampledSurface(24, 28, 36, 28, 0, "#181C24", fg)
         }
+    }
+
+    private fun estimateBlockTiltDeg(block: com.google.mlkit.vision.text.Text.TextBlock): Float {
+        val angles = mutableListOf<Double>()
+        for (line in block.lines) {
+            val cp = line.cornerPoints ?: continue
+            if (cp.size >= 2) {
+                val dx = (cp[1].x - cp[0].x).toDouble()
+                val dy = (cp[1].y - cp[0].y).toDouble()
+                if (dx > 12.0) {
+                    angles.add(Math.toDegrees(kotlin.math.atan2(dy, dx)))
+                }
+            }
+        }
+        if (angles.isEmpty()) return 0f
+        angles.sort()
+        val med = angles[angles.size / 2].toFloat()
+        return if (kotlin.math.abs(med) < 1.6f) 0f else med.coerceIn(-16f, 16f)
     }
 
     private fun isBlockHorizontalHud(
@@ -984,23 +1055,64 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             }
             val lb = line.boundingBox ?: continue
             val lhNorm = lb.height().toFloat() / frameH.coerceAtLeast(1)
-            if (lhNorm < 0.010f || lhNorm > 0.088f) return false
+            if (lhNorm < 0.009f || lhNorm > 0.088f) return false
         }
         return tiltedCount * 2 <= lines.size
     }
 
+    /**
+     * Strictly blocks game buttons, map legend prompts, top nav tabs, money/distance counters,
+     * and phone status bar chrome so ONLY real readable messages/tutorials/map descriptions are translated.
+     */
+    private fun isButtonOrUiChromeText(text: String, zone: String): Boolean {
+        val t = text.trim()
+        if (t.length < 4) return true
+        val lower = t.lowercase()
+
+        // Pure numbers, prices, distances, clocks, placeholders (e.g. "$66,427", "$5,300 - $7,900", "0.90 mi", "????", "15:11")
+        if (Regex("^[\\$€£¥\\d,.:\\-\\s?/%+]+(?:mi|km|m|ft|am|pm|mph|kmh)?$", RegexOption.IGNORE_CASE).matches(t)) return true
+        if (Regex("^(?:5g|4g|lte|wifi|mon|tue|wed|thu|fri|sat|sun|l1|l2|l3|r1|r2|r3|x|o)$", RegexOption.IGNORE_CASE).matches(t)) return true
+
+        // Exact UI button / map legend / nav tab labels (NEVER translate buttons!)
+        val blockedExact = setOf(
+            "map", "brief", "progress", "jason & lucia", "recenter", "2d view", "3d view",
+            "add marker", "set destination", "remove marker", "exit", "back", "select", "close",
+            "zoom", "zoom in", "zoom out", "legend", "filter", "options", "settings", "pause",
+            "suggested", "messages", "contacts", "camera", "gallery", "browser", "security",
+            "take value", "key valuables", "high", "medium", "low", "invite jason", "invite lucia"
+        )
+        val normKey = lower.replace(Regex("[^a-z0-9 &]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (normKey in blockedExact) return true
+
+        // Button prompt prefixes outside LEFT tutorial boxes (e.g., "△ INVITE JASON", "(X) SELECT", "L1 MAP")
+        if (zone != "LEFT") {
+            if (Regex("^(?:[△□○✕▲●■]|\\(?[lLrR][123]\\)?|invite\\s+|press\\s+|hold\\s+|tap\\s+|set\\s+destination|add\\s+marker)", RegexOption.IGNORE_CASE).containsMatchIn(t)) {
+                return true
+            }
+        }
+
+        val letterCount = t.count { it.isLetter() }
+        if (letterCount < 4) return true
+        val words = t.split(Regex("\\s+")).filter { w -> w.any { it.isLetter() } }
+        val upperRatio = t.count { it.isUpperCase() }.toFloat() / letterCount.coerceAtLeast(1)
+
+        // Short ALL-CAPS labels (1..3 words like "BROOKS BOATWORKS", "TAKE VALUE", "2D VIEW", "ADD MARKER") -> skip!
+        // Keep longer ALL-CAPS mission titles (4+ words like "JOIN BILLY ON A JOB") inside MAP_TOOLTIP!
+        if (upperRatio >= 0.85f) {
+            if (zone == "MAP_TOOLTIP" && words.size >= 4) return false
+            if (words.size <= 3) return true
+        }
+        return false
+    }
+
     private fun isValidPhoneHudText(text: String): Boolean {
+        if (isButtonOrUiChromeText(text, "PHONE")) return false
         val trimmed = text.trim()
-        if (trimmed.length < 4) return false
-        // Skip phone status bar / clock / battery / network indicators
-        if (Regex("^\\d{1,2}:\\d{2}(?:\\s*(?:AM|PM))?$", RegexOption.IGNORE_CASE).matches(trimmed)) return false
-        if (Regex("^(?:5G|4G|LTE|WIFI|SAT|MON|TUE|WED|THU|FRI|SAT|SUN|\\d{1,3}%)$", RegexOption.IGNORE_CASE).matches(trimmed)) return false
         val letterCount = trimmed.count { it.isLetter() }
-        if (letterCount < 4) return false
         val nonSpace = trimmed.count { !it.isWhitespace() }.coerceAtLeast(1)
         if (letterCount.toFloat() / nonSpace < 0.45f) return false
         val words = trimmed.split(Regex("\\s+")).filter { w -> w.any { it.isLetter() } }
-        return words.size >= 2 || letterCount >= 7
+        return words.size >= 2 || letterCount >= 8
     }
 
     private fun processAutoHudInPlaceFrame(
@@ -1025,7 +1137,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val top: Int,
                     val right: Int,
                     val bottom: Int,
-                    val text: String
+                    val text: String,
+                    val angleDeg: Float,
+                    val lineCount: Int,
+                    val surface: SampledSurface
                 )
 
                 val rawPieces = mutableListOf<RawHudPiece>()
@@ -1043,49 +1158,79 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val bh = b - t
 
                     if (b >= 0.995f || t <= 0.005f) continue
+                    // Skip top pause/map nav bar ("L1 JASON & LUCIA MAP BRIEF PROGRESS R1")
+                    if (t < 0.095f && l > 0.04f && b < 0.14f && bw < 0.25f) continue
+                    // Skip right-bottom map button legend column (x > 0.84, y > 0.58)
+                    if (l > 0.84f && t > 0.58f && bw < 0.16f && block.lines.size <= 2) continue
 
-                    // Reject overly narrow vertical strips (typically 3D signs / street poles)
+                    // Reject overly narrow vertical strips (3D poles/signs)
                     if (block.lines.size == 1 && bh > bw * 1.25f) continue
 
-                    // Classify into GTA 6 / Console HUD Anchor Zones:
-                    // 1. BOTTOM_MISSION: Very bottom-center objective line (y: 84%..99.5%, centered)
-                    // 2. LEFT: Top-left tutorial / help box (x: 0%..50%, y: 1.5%..68%)
-                    // 3. PHONE: Held-up smartphone / right-side messages & social feed (x: 44%..99%, y: 6%..98.5%)
-                    // Center 3D viewport (x: 38%..44% or center y: 10%..72%) & main subtitle box are excluded!
                     val isInsideMainSubRect = cy in (subCropTop - 0.02f)..(subCropBottom - 0.03f) &&
                         cx in (subCropLeft - 0.04f)..(subCropRight + 0.04f)
+                    if (isInsideMainSubRect && cy < 0.85f) continue
+
+                    val tiltDeg = estimateBlockTiltDeg(block)
+                    val preSurface = sampleExactBgSurface(frameBmp, bb.left, bb.top, bb.right, bb.bottom, "PHONE")
+
+                    // Classify strictly into the 4 GTA 6 targets (and reject noisy 3D world signs!):
+                    // 1. LEFT: Top-left tutorial / help box (uniform dark background)
+                    // 2. BOTTOM_MISSION: Bottom-center mission objective (y >= 0.85)
+                    // 3. PHONE: Held-up smartphone (anywhere x: 14%..98%, y: 10%..97%, uniform phone surface / chat bubble)
+                    // 4. MAP_TOOLTIP: Dark opaque card on map when hovering an icon (uniform dark card, center/right)
+                    val isUniformCard = preSurface.spread <= 52
+                    val isDarkCard = preSurface.luma <= 96 && preSurface.spread <= 42
+                    val isPhoneBubble = isUniformCard && (preSurface.luma >= 120 || preSurface.b > preSurface.r + 35 || l >= 0.46f)
 
                     val zone = when {
-                        isAutoHudMissionEnabled && cy >= 0.84f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
-                        isInsideMainSubRect -> null
-                        isPopupLeftEnabled && l < 0.38f && r <= 0.50f && t >= 0.015f && b <= 0.68f -> "LEFT"
-                        isPopupRightEnabled && r > 0.58f && l >= 0.44f && t >= 0.06f && b <= 0.985f -> "PHONE"
+                        isAutoHudMissionEnabled && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
+                        isPopupLeftEnabled && l < 0.40f && r <= 0.50f && t >= 0.02f && b <= 0.62f && isDarkCard -> "LEFT"
+                        isPopupRightEnabled && l >= 0.14f && r <= 0.98f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.42f -> "PHONE"
+                        (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.16f && r <= 0.94f && t >= 0.14f && b <= 0.82f && isDarkCard && bw >= 0.10f -> "MAP_TOOLTIP"
                         else -> null
                     } ?: continue
 
-                    // Anti-3D Perspective / Tilt check (allow up to 16° for character-held tilted smartphone!)
-                    val maxAngle = if (zone == "PHONE") 16.0 else 8.5
+                    val maxAngle = if (zone == "PHONE") 16.0 else 7.5
                     if (!isBlockHorizontalHud(block, fh, maxAngleDeg = maxAngle)) continue
 
                     val cleaned = fixOcrText(
                         block.text.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
                     )
                     if (cleaned.length < 4) continue
-                    rawPieces.add(RawHudPiece(zone, bb.left, bb.top, bb.right, bb.bottom, cleaned))
+                    if (isButtonOrUiChromeText(cleaned, zone)) continue
+
+                    val surface = if (zone == "BOTTOM_MISSION") preSurface.copy(fgHex = "#FFE082") else preSurface
+                    rawPieces.add(
+                        RawHudPiece(
+                            zone = zone,
+                            left = bb.left,
+                            top = bb.top,
+                            right = bb.right,
+                            bottom = bb.bottom,
+                            text = cleaned,
+                            angleDeg = if (zone == "PHONE") tiltDeg else 0f,
+                            lineCount = block.lines.size.coerceAtLeast(1),
+                            surface = surface
+                        )
+                    )
                 }
 
-                // Merge vertically adjacent lines belonging to the SAME card
-                // Keep tighter vertical gap inside PHONE so multiple chat bubbles stay separate!
+                // Tight paragraph merge ONLY when same zone + same bubble color + same left edge + tiny gap!
+                // Never collapses separate phone messages or blue reply bubbles together!
                 val merged = mutableListOf<RawHudPiece>()
                 val sorted = rawPieces.sortedWith(compareBy<RawHudPiece> { it.zone }.thenBy { it.top }.thenBy { it.left })
                 for (p in sorted) {
-                    val maxGap = if (p.zone == "PHONE") 0.018f else 0.040f
+                    val maxGap = if (p.zone == "PHONE") 0.009f else 0.024f
                     val idx = merged.indexOfLast { existing ->
                         if (existing.zone != p.zone) return@indexOfLast false
                         val vGap = (p.top - existing.bottom).toFloat() / fh
+                        val leftDiff = kotlin.math.abs(p.left - existing.left).toFloat() / fw
+                        val colorDist = kotlin.math.abs(existing.surface.r - p.surface.r) +
+                            kotlin.math.abs(existing.surface.g - p.surface.g) +
+                            kotlin.math.abs(existing.surface.b - p.surface.b)
                         val overlapX = (minOf(existing.right, p.right) - maxOf(existing.left, p.left)).toFloat()
                         val minW = minOf(existing.right - existing.left, p.right - p.left).coerceAtLeast(1).toFloat()
-                        vGap in -0.015f..maxGap && (overlapX / minW) >= 0.35f
+                        vGap in -0.008f..maxGap && leftDiff <= 0.032f && colorDist <= 96 && (overlapX / minW) >= 0.45f
                     }
                     if (idx >= 0) {
                         val ex = merged[idx]
@@ -1095,42 +1240,48 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                             top = minOf(ex.top, p.top),
                             right = maxOf(ex.right, p.right),
                             bottom = maxOf(ex.bottom, p.bottom),
-                            text = "${ex.text} ${p.text}".replace(Regex("\\s+"), " ").trim()
+                            text = "${ex.text} ${p.text}".replace(Regex("\\s+"), " ").trim(),
+                            angleDeg = ex.angleDeg,
+                            lineCount = ex.lineCount + p.lineCount,
+                            surface = ex.surface
                         )
                     } else {
                         merged.add(p)
                     }
                 }
 
-                // Filter out noise / HUD counters / duplicates of main dialogue subtitles
                 val detected = merged.mapNotNull { m ->
                     val txt = if (m.zone == "LEFT" || m.zone == "BOTTOM_MISSION") normalizeLeftPopupButtons(m.text) else m.text
-                    val valid = if (m.zone == "PHONE") isValidPhoneHudText(txt) else isValidPopupText(txt)
+                    val valid = when (m.zone) {
+                        "PHONE" -> isValidPhoneHudText(txt)
+                        "MAP_TOOLTIP" -> !isButtonOrUiChromeText(txt, "MAP_TOOLTIP") && txt.count { it.isLetter() } >= 6
+                        else -> isValidPopupText(txt)
+                    }
                     if (!valid) return@mapNotNull null
 
-                    // Never duplicate a dialogue line already translated by the Main Subtitle box!
+                    // Never duplicate main dialogue subtitle
                     if (lastTranslatedEnglish.isNotEmpty() && isSimilarText(txt, lastTranslatedEnglish)) return@mapNotNull null
                     if (subtitleHistory.take(2).any { isSimilarText(txt, it.english) }) return@mapNotNull null
-                    // For BOTTOM_MISSION, skip dialogue lines that start with "SpeakerName: ..." (those belong to Main Subtitle)
                     if (m.zone == "BOTTOM_MISSION" && Regex("^[A-Za-z][A-Za-z0-9' .]{1,18}:\\s+").containsMatchIn(txt)) {
                         return@mapNotNull null
                     }
 
-                    val (bgHex, fgHex) = sampleBlockOverlayColors(frameBmp, m.left, m.top, m.right, m.bottom, m.zone)
                     AutoHudCandidate(
                         zone = m.zone,
-                        leftNorm = (m.left.toFloat() / fw).coerceIn(0.01f, 0.94f),
-                        topNorm = (m.top.toFloat() / fh).coerceIn(0.01f, 0.96f),
-                        widthNorm = ((m.right - m.left).toFloat() / fw).coerceIn(0.08f, 0.68f),
-                        heightNorm = ((m.bottom - m.top).toFloat() / fh).coerceIn(0.03f, 0.45f),
+                        leftNorm = (m.left.toFloat() / fw).coerceIn(0.005f, 0.96f),
+                        topNorm = (m.top.toFloat() / fh).coerceIn(0.005f, 0.96f),
+                        widthNorm = ((m.right - m.left).toFloat() / fw).coerceIn(0.04f, 0.65f),
+                        heightNorm = ((m.bottom - m.top).toFloat() / fh).coerceIn(0.020f, 0.42f),
                         text = txt,
-                        bgColorHex = bgHex,
-                        textColorHex = fgHex,
+                        bgColorHex = m.surface.bgHex,
+                        textColorHex = m.surface.fgHex,
+                        angleDeg = m.angleDeg,
+                        lineCount = m.lineCount,
                         stableTicks = 1,
                         firstSeenMs = now,
                         lastSeenMs = now
                     )
-                }.take(7)
+                }.take(12)
 
                 mainHandler.post {
                     reconcileAutoHudCandidates(detected, now)
@@ -1226,7 +1377,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         activeInPlaceEntries.removeAll { entry ->
             val unseenForMs = now - entry.lastSeenMs
             val ageMs = now - entry.createdMs
-            unseenForMs >= 2200L || ageMs >= (popupHoldDurationMs + 8000L)
+            // Clear rapidly (1.15s) when scrolling phone or moving cursor off a map icon!
+            unseenForMs >= 1150L || ageMs >= (popupHoldDurationMs + 10000L)
         }
         val changed = activeInPlaceEntries.size != before
         if (changed) publishStateAndSyncTv()
@@ -1261,30 +1413,32 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     thai = thai,
                     zone = cand.zone,
                     bgColorHex = cand.bgColorHex,
-                    textColorHex = cand.textColorHex
+                    textColorHex = cand.textColorHex,
+                    angleDeg = cand.angleDeg,
+                    lineCount = cand.lineCount
                 )
 
-                // Replace overlapping block in the same zone (tighter vertical window for PHONE so multi-chat bubbles stay separate!)
+                // Replace only directly overlapping patch in the same zone (keeps separate phone bubbles & map lines intact!)
                 val newCx = newBlock.leftNorm + newBlock.widthNorm * 0.5f
                 val newCy = newBlock.topNorm + newBlock.heightNorm * 0.5f
-                val yThresh = if (newBlock.zone == "PHONE") 0.055f else 0.11f
+                val yThresh = if (newBlock.zone == "PHONE" || newBlock.zone == "MAP_TOOLTIP") 0.032f else 0.08f
                 activeInPlaceEntries.removeAll { existing ->
                     val b = existing.block
                     val exCx = b.leftNorm + b.widthNorm * 0.5f
                     val exCy = b.topNorm + b.heightNorm * 0.5f
                     (b.zone == newBlock.zone &&
-                        kotlin.math.abs(exCx - newCx) <= 0.14f &&
+                        kotlin.math.abs(exCx - newCx) <= 0.08f &&
                         kotlin.math.abs(exCy - newCy) <= yThresh) ||
                         isSimilarThai(b.thai, newBlock.thai)
                 }
                 activeInPlaceEntries.add(ActiveInPlaceEntry(newBlock, lastSeenMs = now, createdMs = now))
-                while (activeInPlaceEntries.size > 6) {
+                while (activeInPlaceEntries.size > 12) {
                     activeInPlaceEntries.removeAt(0)
                 }
                 publishStateAndSyncTv()
 
-                if (isPopupTtsEnabled) {
-                    val side = if (cand.zone == "PHONE" || cand.zone == "RIGHT") StreamActivity.PopupSide.RIGHT else StreamActivity.PopupSide.LEFT
+                if (isPopupTtsEnabled && cand.zone != "MAP_TOOLTIP") {
+                    val side = if (cand.zone == "PHONE") StreamActivity.PopupSide.RIGHT else StreamActivity.PopupSide.LEFT
                     speakPopupTranslation(side, cand.text, thai)
                 }
             } finally {

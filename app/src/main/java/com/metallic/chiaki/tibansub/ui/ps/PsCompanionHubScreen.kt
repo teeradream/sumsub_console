@@ -905,7 +905,7 @@ private fun SubtitleLiveSettingsCard(
         if (settings.popupDisplayMode == "IN_PLACE") {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "โหมด GTA 6 (แปลทับอัตโนมัติ): ออกแบบเฉพาะเลย์เอาต์ GTA 6 — แปะคำแปลไทยทับประโยคจริง (คำแนะนำซ้าย / มือถือที่ตัวละครถือ / ภารกิจล่างสุดตรงกลาง) + ตัดซับบทสนทนาและป้ายฉาก 3D ออกอัตโนมัติ",
+                text = "โหมด GTA 6 (แปลทับแบบ Google Lens): แปะทับพอดีกรอบ ดูดสีพื้นหลังจริงและเอียงตามจอมือถือ — แปลเฉพาะ มือถือที่ถือ / ข้อความขวาล่าง / คำแนะนำซ้าย / การ์ดแผนที่เมื่อชี้จุด (ไม่แปลปุ่มกดและแถบเมนู)",
                 fontFamily = TibanPromptFontFamily,
                 fontSize = 11.5.sp,
                 color = TibanColors.AccentCyan
@@ -919,13 +919,13 @@ private fun SubtitleLiveSettingsCard(
                     modifier = Modifier.weight(1f)
                 )
                 LiquidGlassSelectablePill(
-                    label = if (settings.popupRightEnabled) "มือถือ/ขวา: เปิด" else "มือถือ/ขวา: ปิด",
+                    label = if (settings.popupRightEnabled) "มือถือ: เปิด" else "มือถือ: ปิด",
                     selected = settings.popupRightEnabled,
                     onClick = { onUpdate(settings.copy(popupRightEnabled = !settings.popupRightEnabled)) },
                     modifier = Modifier.weight(1f)
                 )
                 LiquidGlassSelectablePill(
-                    label = if (settings.autoHudMissionEnabled) "ภารกิจล่าง: เปิด" else "ภารกิจล่าง: ปิด",
+                    label = if (settings.autoHudMissionEnabled) "แผนที่/ภารกิจ: เปิด" else "แผนที่/ภารกิจ: ปิด",
                     selected = settings.autoHudMissionEnabled,
                     onClick = { onUpdate(settings.copy(autoHudMissionEnabled = !settings.autoHudMissionEnabled)) },
                     modifier = Modifier.weight(1f)
