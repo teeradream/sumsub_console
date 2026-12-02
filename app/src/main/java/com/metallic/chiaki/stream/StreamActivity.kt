@@ -736,8 +736,15 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		}
 	}
 
+	private var lastInPlaceRenderSig = ""
+
 	private fun renderInPlaceOverlays(blocks: List<InPlaceOverlayBlock>) {
 		if (!::binding.isInitialized || isDestroyed) return
+		val sig = blocks.joinToString(";") { b ->
+			"${b.id}:${b.thai}:${(b.leftNorm * 40).toInt()}:${(b.topNorm * 40).toInt()}"
+		}
+		if (sig == lastInPlaceRenderSig) return
+		lastInPlaceRenderSig = sig
 		val layer = binding.inPlaceOverlayLayer
 		layer.removeAllViews()
 		if (blocks.isEmpty()) return

@@ -622,6 +622,14 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
   var popRBody = document.getElementById('pop-r-body');
   var noteC = document.getElementById('note-card');
   var inPlaceLayer = document.getElementById('inplace-layer');
+  var inPlaceDomMap = {};
+  var inPlaceSigMap = {};
+
+  function clearInPlaceDom() {
+    inPlaceDomMap = {};
+    inPlaceSigMap = {};
+    if (inPlaceLayer) inPlaceLayer.innerHTML = '';
+  }
 
   function clearAllOverlays() {
     if (subHideTimer) { clearTimeout(subHideTimer); subHideTimer = null; }
@@ -637,7 +645,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
     popRBody.textContent = '';
     noteC.style.display = 'none';
     noteC.textContent = '';
-    if (inPlaceLayer) inPlaceLayer.innerHTML = '';
+    clearInPlaceDom();
     lastSeq = -1;
   }
 
@@ -734,7 +742,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
       popL.style.display = 'none';
       popR.style.display = 'none';
       noteC.style.display = 'none';
-      if (inPlaceLayer) inPlaceLayer.innerHTML = '';
+      clearInPlaceDom();
       return;
     }
 
@@ -830,13 +838,27 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
 
     if (inPlaceLayer) {
       var blocks = s.inPlaceBlocks || [];
-      inPlaceLayer.innerHTML = '';
+      var seenIds = {};
       for (var bi = 0; bi < blocks.length; bi++) {
         var b = blocks[bi];
         if (!b || !b.th) continue;
-        var card = document.createElement('div');
-        card.className = 'inplace-card';
-        // Exact Google-Lens bounding box (+0.4% tiny bleed to cover English descenders, NEVER spills outside!)
+        var bid = b.id || ('blk_' + bi);
+        seenIds[bid] = true;
+        var sig = b.th + '|' + (b.bg || '') + '|' + (b.fg || '') + '|' + Math.round((b.x || 0) * 40) + '|' + Math.round((b.y || 0) * 40);
+        if (inPlaceDomMap[bid] && inPlaceSigMap[bid] === sig) {
+          // Rock-solid: identical patch stays untouched in DOM (0% flicker!)
+          continue;
+        }
+        var card = inPlaceDomMap[bid];
+        if (!card) {
+          card = document.createElement('div');
+          card.className = 'inplace-card';
+          inPlaceDomMap[bid] = card;
+          inPlaceLayer.appendChild(card);
+        }
+        inPlaceSigMap[bid] = sig;
+
+        // Exact Google-Lens bounding box (+0.5% tiny bleed, strictly locked inside original box)
         var wPct = Math.max(4.5, Math.min(68, (b.w || 0.16) * 100 + 0.6));
         var hPct = Math.max(2.2, Math.min(44, (b.h || 0.04) * 100 + 0.6));
         var xPct = Math.max(0.3, Math.min(99.5 - wPct, (b.x || 0) * 100 - 0.3));
@@ -853,21 +875,30 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
         card.style.fontSize = startFont + 'px';
         card.style.background = b.bg || '#1C2029';
         card.style.color = b.fg || '#FFFFFF';
-        if (b.rot && Math.abs(b.rot) >= 1.5) {
-          card.style.transform = 'rotate(' + Number(b.rot).toFixed(2) + 'deg)';
-        }
+        card.style.transform = (b.rot && Math.abs(b.rot) >= 1.5) ? ('rotate(' + Number(b.rot).toFixed(2) + 'deg)') : 'none';
         if (b.zone === 'BOTTOM_MISSION') {
           card.style.justifyContent = 'center';
           card.style.textAlign = 'center';
+        } else {
+          card.style.justifyContent = 'flex-start';
+          card.style.textAlign = 'left';
         }
         card.textContent = b.th;
-        inPlaceLayer.appendChild(card);
 
-        // Auto-shrink font so Thai translation fits 100% INSIDE the exact original box (Google Lens style)
+        // Auto-shrink font so Thai translation fits 100% INSIDE the exact original box
         var f = startFont;
         while (f > 11 && (card.scrollHeight > card.clientHeight + 2 || card.scrollWidth > card.clientWidth + 2)) {
           f -= 1;
           card.style.fontSize = f + 'px';
+        }
+      }
+      // Remove only cards that genuinely disappeared
+      for (var oldId in inPlaceDomMap) {
+        if (!seenIds[oldId]) {
+          var oldEl = inPlaceDomMap[oldId];
+          if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
+          delete inPlaceDomMap[oldId];
+          delete inPlaceSigMap[oldId];
         }
       }
     }

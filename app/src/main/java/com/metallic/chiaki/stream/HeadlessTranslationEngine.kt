@@ -204,7 +204,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private data class ActiveInPlaceEntry(
         var block: InPlaceOverlayBlock,
         var lastSeenMs: Long,
-        var createdMs: Long
+        var createdMs: Long,
+        var missedScans: Int = 0
     )
 
     @Volatile
@@ -212,6 +213,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private val pendingAutoHudCandidates = mutableListOf<AutoHudCandidate>()
     private val activeInPlaceEntries = mutableListOf<ActiveInPlaceEntry>()
     private val translatingInPlaceKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val inPlaceThaiMemoryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var previewInPlaceBlocks: List<InPlaceOverlayBlock>? = null
 
     // Fast Pixel-Diff Skip fingerprints (drastically reduces CPU/ML Kit load on Galaxy A14)
@@ -849,9 +851,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 if (isAutoHudInPlace && !isScanningAutoHud) {
                     // Check coarse full-frame pixel-diff (includes bottom-center mission objective & held phone)
                     val hudFp = computeRegionLumaFingerprint(capturedBitmap, 0, 0, w, h)
-                    val hudStatic = meanLumaDiff(lastHudFingerprint, hudFp) < 2.8f &&
+                    val hudStatic = meanLumaDiff(lastHudFingerprint, hudFp) < 2.6f &&
                         pendingAutoHudCandidates.isEmpty() &&
-                        (now - lastHudOcrMs) < 2200L
+                        (now - lastHudOcrMs) < 3200L
                     if (!hudStatic) {
                         lastHudFingerprint = hudFp
                         lastHudOcrMs = now
@@ -865,8 +867,13 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                             capturedBitmap.copy(Bitmap.Config.ARGB_8888, false)
                         }
                     } else {
-                        // Still refresh stale active overlays expiration check on static frames
-                        mainHandler.post { pruneExpiredInPlaceOverlays(now) }
+                        // Screen is 100% STATIC: keep all active overlays rock-solid (NEVER prune while static!)
+                        mainHandler.post {
+                            for (entry in activeInPlaceEntries) {
+                                entry.lastSeenMs = now
+                                entry.missedScans = 0
+                            }
+                        }
                     }
                 } else if (isManualPopupCards) {
                     if (isPopupLeftEnabled && !isScanningPopupLeft) {
@@ -1296,7 +1303,6 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private fun reconcileAutoHudCandidates(detected: List<AutoHudCandidate>, now: Long) {
         if (isDestroyed || isTranslatingPaused || !isPopupZonesMode || popupDisplayMode != "IN_PLACE") return
 
-        var stateDirty = false
         val matchedActiveIndices = mutableSetOf<Int>()
         val nextPending = mutableListOf<AutoHudCandidate>()
 
@@ -1304,32 +1310,37 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             val candCx = cand.leftNorm + cand.widthNorm * 0.5f
             val candCy = cand.topNorm + cand.heightNorm * 0.5f
 
-            // 1. Check if this matches an already-visible active in-place overlay at the same anchor
+            // 1. Relaxed spatial + text match against already-visible active overlays so OCR 1-char jitter
+            // NEVER triggers re-translation or blinking!
             val activeIdx = activeInPlaceEntries.indexOfFirst { entry ->
                 val blk = entry.block
                 val blkCx = blk.leftNorm + blk.widthNorm * 0.5f
                 val blkCy = blk.topNorm + blk.heightNorm * 0.5f
-                blk.zone == cand.zone &&
-                    kotlin.math.abs(blkCx - candCx) <= 0.045f &&
-                    kotlin.math.abs(blkCy - candCy) <= 0.045f &&
+                val samePos = kotlin.math.abs(blkCx - candCx) <= 0.065f &&
+                    kotlin.math.abs(blkCy - candCy) <= 0.055f
+                val sameText = isSimilarText(blk.english, cand.text) ||
                     isNearlyIdenticalPopupText(blk.english, cand.text)
+                (samePos && sameText) ||
+                    (blk.zone == cand.zone && samePos && kotlin.math.abs(blk.widthNorm - cand.widthNorm) <= 0.06f &&
+                        kotlin.math.abs(blk.heightNorm - cand.heightNorm) <= 0.04f)
             }
             if (activeIdx >= 0) {
                 matchedActiveIndices.add(activeIdx)
                 activeInPlaceEntries[activeIdx].lastSeenMs = now
+                activeInPlaceEntries[activeIdx].missedScans = 0
                 continue
             }
 
             // 2. Anti-3D Sign 2-Frame Stability Check:
-            // Must remain at the exact same screen coordinates (±3%) across 2 consecutive scans!
+            // Must remain at the exact same screen coordinates (±3.5%) across 2 consecutive scans!
             val prevPending = pendingAutoHudCandidates.firstOrNull { prev ->
                 val pCx = prev.leftNorm + prev.widthNorm * 0.5f
                 val pCy = prev.topNorm + prev.heightNorm * 0.5f
                 prev.zone == cand.zone &&
-                    kotlin.math.abs(pCx - candCx) <= 0.03f &&
-                    kotlin.math.abs(pCy - candCy) <= 0.03f &&
-                    kotlin.math.abs(prev.widthNorm - cand.widthNorm) <= 0.06f &&
-                    isNearlyIdenticalPopupText(prev.text, cand.text)
+                    kotlin.math.abs(pCx - candCx) <= 0.035f &&
+                    kotlin.math.abs(pCy - candCy) <= 0.035f &&
+                    kotlin.math.abs(prev.widthNorm - cand.widthNorm) <= 0.065f &&
+                    (isSimilarText(prev.text, cand.text) || isNearlyIdenticalPopupText(prev.text, cand.text))
             }
 
             if (prevPending != null) {
@@ -1344,7 +1355,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val requiredTicks = if (isFilterPopupHudEnabled) 2 else 1
                 if (ticks >= requiredTicks) {
                     if (!hasDanglingMidWordTypingTail(bestText) || (now - updated.firstSeenMs) >= 1400L) {
-                        val key = "${updated.zone}:${bestText.lowercase().take(48)}"
+                        val normKey = bestText.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
+                        val key = "${updated.zone}:$normKey"
                         if (translatingInPlaceKeys.add(key)) {
                             translateAndShowInPlaceBlock(updated, key)
                         }
@@ -1359,26 +1371,27 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             }
         }
 
-        // Replace pending list with fresh candidates (prevents stale moving 3D signs from sticking around)
+        // Increment missedScans ONLY for active overlays that were genuinely absent in this OCR pass
+        for (i in activeInPlaceEntries.indices) {
+            if (i !in matchedActiveIndices) {
+                activeInPlaceEntries[i].missedScans++
+            }
+        }
+
+        // Replace pending list with fresh candidates
         pendingAutoHudCandidates.clear()
         pendingAutoHudCandidates.addAll(nextPending)
 
-        // Expire active blocks that disappeared from the screen
-        if (pruneExpiredInPlaceOverlays(now)) {
-            stateDirty = true
-        }
-        if (stateDirty) {
-            publishStateAndSyncTv()
-        }
+        // Remove overlays ONLY after 2+ consecutive missed OCR scans (rock-solid reading, zero flicker!)
+        pruneExpiredInPlaceOverlays(now)
     }
 
     private fun pruneExpiredInPlaceOverlays(now: Long): Boolean {
         val before = activeInPlaceEntries.size
         activeInPlaceEntries.removeAll { entry ->
-            val unseenForMs = now - entry.lastSeenMs
-            val ageMs = now - entry.createdMs
-            // Clear rapidly (1.15s) when scrolling phone or moving cursor off a map icon!
-            unseenForMs >= 1150L || ageMs >= (popupHoldDurationMs + 10000L)
+            // Require BOTH 2 consecutive missed OCR scans AND >= 1.8s unseen so 1-frame OCR hiccups NEVER cause flicker!
+            // While visible (missedScans == 0), overlays stay indefinitely until you scroll/close/move away!
+            entry.missedScans >= 2 && (now - entry.lastSeenMs) >= 1800L
         }
         val changed = activeInPlaceEntries.size != before
         if (changed) publishStateAndSyncTv()
@@ -1388,12 +1401,24 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private fun translateAndShowInPlaceBlock(cand: AutoHudCandidate, dedupKey: String) {
         engineScope.launch {
             try {
-                val thai = if (cand.zone == "LEFT" || cand.zone == "BOTTOM_MISSION") {
-                    val (protectedEn, btnTokens) = protectPsButtonsForTranslation(cand.text)
-                    val rawThai = translateToThai(protectedEn, isPopup = true).trim()
-                    restorePsButtonsAfterTranslation(rawThai, btnTokens)
+                // Fast 0ms session RAM cache ensures identical text NEVER alternates between two AI translations!
+                val memKey = cand.text.lowercase().replace(Regex("[^a-z0-9 ]"), "").replace(Regex("\\s+"), " ").trim()
+                val cachedMem = inPlaceThaiMemoryCache[memKey]
+                val thai = if (!cachedMem.isNullOrBlank()) {
+                    cachedMem
                 } else {
-                    translateToThai(cand.text, isPopup = true).trim()
+                    val translated = if (cand.zone == "LEFT" || cand.zone == "BOTTOM_MISSION") {
+                        val (protectedEn, btnTokens) = protectPsButtonsForTranslation(cand.text)
+                        val rawThai = translateToThai(protectedEn, isPopup = true).trim()
+                        restorePsButtonsAfterTranslation(rawThai, btnTokens)
+                    } else {
+                        translateToThai(cand.text, isPopup = true).trim()
+                    }
+                    if (translated.isNotEmpty()) {
+                        if (inPlaceThaiMemoryCache.size > 300) inPlaceThaiMemoryCache.clear()
+                        inPlaceThaiMemoryCache[memKey] = translated
+                    }
+                    translated
                 }
                 if (thai.isEmpty() || isDestroyed || isTranslatingPaused || !isPopupZonesMode || popupDisplayMode != "IN_PLACE") {
                     return@launch
@@ -1403,8 +1428,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 mainHandler.removeCallbacks(clearInPlacePreviewRunnable)
 
                 val now = System.currentTimeMillis()
+                // Stable quantized ID so DOM diffing on TV/Phone NEVER recreates unchanged cards!
+                val qx = ((cand.leftNorm * 25f).toInt())
+                val qy = ((cand.topNorm * 25f).toInt())
                 val newBlock = InPlaceOverlayBlock(
-                    id = "${cand.zone}_${(cand.leftNorm * 100).toInt()}_${(cand.topNorm * 100).toInt()}",
+                    id = "${cand.zone}_${qx}_${qy}",
                     leftNorm = cand.leftNorm,
                     topNorm = cand.topNorm,
                     widthNorm = cand.widthNorm,
@@ -1418,9 +1446,24 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     lineCount = cand.lineCount
                 )
 
-                // Replace only directly overlapping patch in the same zone (keeps separate phone bubbles & map lines intact!)
+                // If an active entry already exists at this exact slot with the same Thai, just refresh it (zero publish!)
                 val newCx = newBlock.leftNorm + newBlock.widthNorm * 0.5f
                 val newCy = newBlock.topNorm + newBlock.heightNorm * 0.5f
+                val existingSame = activeInPlaceEntries.firstOrNull { entry ->
+                    val b = entry.block
+                    val exCx = b.leftNorm + b.widthNorm * 0.5f
+                    val exCy = b.topNorm + b.heightNorm * 0.5f
+                    kotlin.math.abs(exCx - newCx) <= 0.08f &&
+                        kotlin.math.abs(exCy - newCy) <= 0.05f &&
+                        isSimilarThai(b.thai, newBlock.thai)
+                }
+                if (existingSame != null) {
+                    existingSame.lastSeenMs = now
+                    existingSame.missedScans = 0
+                    return@launch
+                }
+
+                // Replace only directly overlapping patch in the same zone
                 val yThresh = if (newBlock.zone == "PHONE" || newBlock.zone == "MAP_TOOLTIP") 0.032f else 0.08f
                 activeInPlaceEntries.removeAll { existing ->
                     val b = existing.block
@@ -1431,7 +1474,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         kotlin.math.abs(exCy - newCy) <= yThresh) ||
                         isSimilarThai(b.thai, newBlock.thai)
                 }
-                activeInPlaceEntries.add(ActiveInPlaceEntry(newBlock, lastSeenMs = now, createdMs = now))
+                activeInPlaceEntries.add(ActiveInPlaceEntry(newBlock, lastSeenMs = now, createdMs = now, missedScans = 0))
                 while (activeInPlaceEntries.size > 12) {
                     activeInPlaceEntries.removeAt(0)
                 }
