@@ -503,36 +503,48 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 leftNorm = 0.03f,
                 topNorm = 0.06f,
                 widthNorm = 0.30f,
-                heightNorm = 0.10f,
+                heightNorm = 0.09f,
                 english = "Preview Left",
-                thai = "กด L1 + R1 เพื่อเปิดโหมดโฟกัส (ตัวอย่างแปลทับซ้าย)",
+                thai = "กด L1 + R1 เพื่อเปิดโหมดโฟกัส (คำแนะนำซ้าย)",
                 zone = "LEFT",
                 bgColorHex = "#141720",
                 textColorHex = "#FFFFFF"
             ),
             InPlaceOverlayBlock(
-                id = "preview_top",
-                leftNorm = 0.33f,
-                topNorm = 0.04f,
-                widthNorm = 0.34f,
-                heightNorm = 0.07f,
-                english = "Preview Mission",
-                thai = "ภารกิจ: เดินทางไปยังท่าเรือก่อนค่ำ",
-                zone = "TOP",
-                bgColorHex = "#161924",
-                textColorHex = "#FFE082"
-            ),
-            InPlaceOverlayBlock(
-                id = "preview_right",
-                leftNorm = 0.67f,
-                topNorm = 0.56f,
-                widthNorm = 0.28f,
-                heightNorm = 0.11f,
-                english = "Preview Phone",
-                thai = "ไบรอัน: เจอกันตรงหัวมุมถนนนะ (ตัวอย่างแปลทับมือถือขวา)",
-                zone = "RIGHT",
+                id = "preview_phone_1",
+                leftNorm = 0.68f,
+                topNorm = 0.44f,
+                widthNorm = 0.26f,
+                heightNorm = 0.09f,
+                english = "Preview Phone 1",
+                thai = "ไบรอัน: เฮ้ย ถึงไหนแล้ว ตำรวจเริ่มมากันเยอะแล้วนะ",
+                zone = "PHONE",
                 bgColorHex = "#EDF3FA",
                 textColorHex = "#1B2A3A"
+            ),
+            InPlaceOverlayBlock(
+                id = "preview_phone_2",
+                leftNorm = 0.68f,
+                topNorm = 0.56f,
+                widthNorm = 0.26f,
+                heightNorm = 0.08f,
+                english = "Preview Phone 2",
+                thai = "เจสัน: กำลังไป รอตรงท่าเรือเลย",
+                zone = "PHONE",
+                bgColorHex = "#1C2434",
+                textColorHex = "#FFFFFF"
+            ),
+            InPlaceOverlayBlock(
+                id = "preview_bottom_mission",
+                leftNorm = 0.31f,
+                topNorm = 0.91f,
+                widthNorm = 0.38f,
+                heightNorm = 0.055f,
+                english = "Preview Mission",
+                thai = "ขับรถไปที่ท่าเรือเพื่อรับของ (ภารกิจด้านล่างสุด)",
+                zone = "BOTTOM_MISSION",
+                bgColorHex = "#141824",
+                textColorHex = "#FFE082"
             )
         )
         mainHandler.removeCallbacks(clearInPlacePreviewRunnable)
@@ -823,8 +835,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
             if (shouldScanPopupsThisTick) {
                 if (isAutoHudInPlace && !isScanningAutoHud) {
-                    // Check coarse HUD pixel-diff; skip ML Kit if entire HUD area is static & no pending settle
-                    val hudFp = computeRegionLumaFingerprint(capturedBitmap, 0, 0, w, (h * 0.78f).toInt().coerceAtLeast(1))
+                    // Check coarse full-frame pixel-diff (includes bottom-center mission objective & held phone)
+                    val hudFp = computeRegionLumaFingerprint(capturedBitmap, 0, 0, w, h)
                     val hudStatic = meanLumaDiff(lastHudFingerprint, hudFp) < 2.8f &&
                         pendingAutoHudCandidates.isEmpty() &&
                         (now - lastHudOcrMs) < 2200L
@@ -943,16 +955,20 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             }
             val avgLuma = sumLuma / pts.size
             when {
-                avgLuma >= 158 -> "#F0F5FC" to "#1B2A3A" // Light phone chat / light card -> soft white cover + dark text
-                zone == "TOP" -> "#141824" to "#FFE082"  // Mission banner -> deep charcoal + warm gold text
-                else -> "#12151E" to "#FFFFFF"           // Dark tutorial / dark phone UI -> deep charcoal + crisp white
+                zone == "BOTTOM_MISSION" -> "#12151E" to "#FFE082" // GTA bottom-center mission objective -> charcoal + warm gold
+                avgLuma >= 152 -> "#F0F5FC" to "#1B2A3A"           // Light phone chat / light card -> soft white cover + dark text
+                else -> "#12151E" to "#FFFFFF"                     // Dark tutorial / dark phone UI -> deep charcoal + crisp white
             }
         } catch (_: Exception) {
-            if (zone == "TOP") "#141824" to "#FFE082" else "#12151E" to "#FFFFFF"
+            if (zone == "BOTTOM_MISSION") "#12151E" to "#FFE082" else "#12151E" to "#FFFFFF"
         }
     }
 
-    private fun isBlockHorizontalHud(block: com.google.mlkit.vision.text.Text.TextBlock, frameH: Int): Boolean {
+    private fun isBlockHorizontalHud(
+        block: com.google.mlkit.vision.text.Text.TextBlock,
+        frameH: Int,
+        maxAngleDeg: Double = 8.5
+    ): Boolean {
         val lines = block.lines
         if (lines.isEmpty()) return false
         var tiltedCount = 0
@@ -963,14 +979,28 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val dy = (cp[1].y - cp[0].y).toDouble()
                 if (kotlin.math.abs(dx) > 8.0) {
                     val angleDeg = kotlin.math.abs(Math.toDegrees(kotlin.math.atan2(dy, dx)))
-                    if (angleDeg > 8.5) tiltedCount++
+                    if (angleDeg > maxAngleDeg) tiltedCount++
                 }
             }
             val lb = line.boundingBox ?: continue
             val lhNorm = lb.height().toFloat() / frameH.coerceAtLeast(1)
-            if (lhNorm < 0.011f || lhNorm > 0.085f) return false
+            if (lhNorm < 0.010f || lhNorm > 0.088f) return false
         }
         return tiltedCount * 2 <= lines.size
+    }
+
+    private fun isValidPhoneHudText(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.length < 4) return false
+        // Skip phone status bar / clock / battery / network indicators
+        if (Regex("^\\d{1,2}:\\d{2}(?:\\s*(?:AM|PM))?$", RegexOption.IGNORE_CASE).matches(trimmed)) return false
+        if (Regex("^(?:5G|4G|LTE|WIFI|SAT|MON|TUE|WED|THU|FRI|SAT|SUN|\\d{1,3}%)$", RegexOption.IGNORE_CASE).matches(trimmed)) return false
+        val letterCount = trimmed.count { it.isLetter() }
+        if (letterCount < 4) return false
+        val nonSpace = trimmed.count { !it.isWhitespace() }.coerceAtLeast(1)
+        if (letterCount.toFloat() / nonSpace < 0.45f) return false
+        val words = trimmed.split(Regex("\\s+")).filter { w -> w.any { it.isLetter() } }
+        return words.size >= 2 || letterCount >= 7
     }
 
     private fun processAutoHudInPlaceFrame(
@@ -999,7 +1029,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 )
 
                 val rawPieces = mutableListOf<RawHudPiece>()
-                val bottomExcludeTop = minOf(subCropTop - 0.03f, 0.72f)
+                val subCropBottom = (subCropTop + cropPrefs.getFloat("crop_height", 0.22f)).coerceIn(0.75f, 0.96f)
 
                 for (block in visionText.textBlocks) {
                     val bb = block.boundingBox ?: continue
@@ -1012,23 +1042,30 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val bw = r - l
                     val bh = b - t
 
-                    // 1. STRICTLY EXCLUDE bottom subtitle zone so bottom subtitles are never duplicated
-                    if (cy >= bottomExcludeTop && cx in (subCropLeft - 0.06f)..(subCropRight + 0.06f)) continue
-                    if (b >= 0.96f || t <= 0.01f) continue
+                    if (b >= 0.995f || t <= 0.005f) continue
 
-                    // 2. Reject overly narrow vertical strips (typically 3D signs / street poles)
+                    // Reject overly narrow vertical strips (typically 3D signs / street poles)
                     if (block.lines.size == 1 && bh > bw * 1.25f) continue
 
-                    // 3. Anti-3D Perspective / Tilt check
-                    if (!isBlockHorizontalHud(block, fh)) continue
+                    // Classify into GTA 6 / Console HUD Anchor Zones:
+                    // 1. BOTTOM_MISSION: Very bottom-center objective line (y: 84%..99.5%, centered)
+                    // 2. LEFT: Top-left tutorial / help box (x: 0%..50%, y: 1.5%..68%)
+                    // 3. PHONE: Held-up smartphone / right-side messages & social feed (x: 44%..99%, y: 6%..98.5%)
+                    // Center 3D viewport (x: 38%..44% or center y: 10%..72%) & main subtitle box are excluded!
+                    val isInsideMainSubRect = cy in (subCropTop - 0.02f)..(subCropBottom - 0.03f) &&
+                        cx in (subCropLeft - 0.04f)..(subCropRight + 0.04f)
 
-                    // 4. Classify into HUD Anchor Zones — automatically skips center 3D playfield (billboards/signs!)
                     val zone = when {
-                        isPopupLeftEnabled && l < 0.36f && r <= 0.50f && t >= 0.02f && b <= 0.68f -> "LEFT"
-                        isPopupRightEnabled && r > 0.62f && l >= 0.50f && t >= 0.04f && b <= 0.94f -> "RIGHT"
-                        isAutoHudMissionEnabled && t >= 0.02f && b <= 0.22f && l >= 0.14f && r <= 0.86f -> "TOP"
+                        isAutoHudMissionEnabled && cy >= 0.84f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
+                        isInsideMainSubRect -> null
+                        isPopupLeftEnabled && l < 0.38f && r <= 0.50f && t >= 0.015f && b <= 0.68f -> "LEFT"
+                        isPopupRightEnabled && r > 0.58f && l >= 0.44f && t >= 0.06f && b <= 0.985f -> "PHONE"
                         else -> null
                     } ?: continue
+
+                    // Anti-3D Perspective / Tilt check (allow up to 16° for character-held tilted smartphone!)
+                    val maxAngle = if (zone == "PHONE") 16.0 else 8.5
+                    if (!isBlockHorizontalHud(block, fh, maxAngleDeg = maxAngle)) continue
 
                     val cleaned = fixOcrText(
                         block.text.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
@@ -1037,16 +1074,18 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     rawPieces.add(RawHudPiece(zone, bb.left, bb.top, bb.right, bb.bottom, cleaned))
                 }
 
-                // Merge vertically adjacent blocks in the SAME zone (e.g., multi-paragraph tutorial or phone chat)
+                // Merge vertically adjacent lines belonging to the SAME card
+                // Keep tighter vertical gap inside PHONE so multiple chat bubbles stay separate!
                 val merged = mutableListOf<RawHudPiece>()
                 val sorted = rawPieces.sortedWith(compareBy<RawHudPiece> { it.zone }.thenBy { it.top }.thenBy { it.left })
                 for (p in sorted) {
+                    val maxGap = if (p.zone == "PHONE") 0.018f else 0.040f
                     val idx = merged.indexOfLast { existing ->
                         if (existing.zone != p.zone) return@indexOfLast false
                         val vGap = (p.top - existing.bottom).toFloat() / fh
                         val overlapX = (minOf(existing.right, p.right) - maxOf(existing.left, p.left)).toFloat()
                         val minW = minOf(existing.right - existing.left, p.right - p.left).coerceAtLeast(1).toFloat()
-                        vGap in -0.02f..0.042f && (overlapX / minW) >= 0.35f
+                        vGap in -0.015f..maxGap && (overlapX / minW) >= 0.35f
                     }
                     if (idx >= 0) {
                         val ex = merged[idx]
@@ -1063,17 +1102,26 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     }
                 }
 
-                // Filter out noise / HUD counters / duplicates of main subtitle
+                // Filter out noise / HUD counters / duplicates of main dialogue subtitles
                 val detected = merged.mapNotNull { m ->
-                    val txt = if (m.zone == "LEFT" || m.zone == "TOP") normalizeLeftPopupButtons(m.text) else m.text
-                    if (!isValidPopupText(txt)) return@mapNotNull null
+                    val txt = if (m.zone == "LEFT" || m.zone == "BOTTOM_MISSION") normalizeLeftPopupButtons(m.text) else m.text
+                    val valid = if (m.zone == "PHONE") isValidPhoneHudText(txt) else isValidPopupText(txt)
+                    if (!valid) return@mapNotNull null
+
+                    // Never duplicate a dialogue line already translated by the Main Subtitle box!
                     if (lastTranslatedEnglish.isNotEmpty() && isSimilarText(txt, lastTranslatedEnglish)) return@mapNotNull null
+                    if (subtitleHistory.take(2).any { isSimilarText(txt, it.english) }) return@mapNotNull null
+                    // For BOTTOM_MISSION, skip dialogue lines that start with "SpeakerName: ..." (those belong to Main Subtitle)
+                    if (m.zone == "BOTTOM_MISSION" && Regex("^[A-Za-z][A-Za-z0-9' .]{1,18}:\\s+").containsMatchIn(txt)) {
+                        return@mapNotNull null
+                    }
+
                     val (bgHex, fgHex) = sampleBlockOverlayColors(frameBmp, m.left, m.top, m.right, m.bottom, m.zone)
                     AutoHudCandidate(
                         zone = m.zone,
-                        leftNorm = (m.left.toFloat() / fw).coerceIn(0.01f, 0.92f),
-                        topNorm = (m.top.toFloat() / fh).coerceIn(0.01f, 0.92f),
-                        widthNorm = ((m.right - m.left).toFloat() / fw).coerceIn(0.08f, 0.56f),
+                        leftNorm = (m.left.toFloat() / fw).coerceIn(0.01f, 0.94f),
+                        topNorm = (m.top.toFloat() / fh).coerceIn(0.01f, 0.96f),
+                        widthNorm = ((m.right - m.left).toFloat() / fw).coerceIn(0.08f, 0.68f),
                         heightNorm = ((m.bottom - m.top).toFloat() / fh).coerceIn(0.03f, 0.45f),
                         text = txt,
                         bgColorHex = bgHex,
@@ -1082,7 +1130,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         firstSeenMs = now,
                         lastSeenMs = now
                     )
-                }.take(5)
+                }.take(7)
 
                 mainHandler.post {
                     reconcileAutoHudCandidates(detected, now)
@@ -1188,7 +1236,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private fun translateAndShowInPlaceBlock(cand: AutoHudCandidate, dedupKey: String) {
         engineScope.launch {
             try {
-                val thai = if (cand.zone == "LEFT" || cand.zone == "TOP") {
+                val thai = if (cand.zone == "LEFT" || cand.zone == "BOTTOM_MISSION") {
                     val (protectedEn, btnTokens) = protectPsButtonsForTranslation(cand.text)
                     val rawThai = translateToThai(protectedEn, isPopup = true).trim()
                     restorePsButtonsAfterTranslation(rawThai, btnTokens)
@@ -1216,26 +1264,27 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     textColorHex = cand.textColorHex
                 )
 
-                // Replace any overlapping block in the same zone
+                // Replace overlapping block in the same zone (tighter vertical window for PHONE so multi-chat bubbles stay separate!)
                 val newCx = newBlock.leftNorm + newBlock.widthNorm * 0.5f
                 val newCy = newBlock.topNorm + newBlock.heightNorm * 0.5f
+                val yThresh = if (newBlock.zone == "PHONE") 0.055f else 0.11f
                 activeInPlaceEntries.removeAll { existing ->
                     val b = existing.block
                     val exCx = b.leftNorm + b.widthNorm * 0.5f
                     val exCy = b.topNorm + b.heightNorm * 0.5f
                     (b.zone == newBlock.zone &&
                         kotlin.math.abs(exCx - newCx) <= 0.14f &&
-                        kotlin.math.abs(exCy - newCy) <= 0.12f) ||
+                        kotlin.math.abs(exCy - newCy) <= yThresh) ||
                         isSimilarThai(b.thai, newBlock.thai)
                 }
                 activeInPlaceEntries.add(ActiveInPlaceEntry(newBlock, lastSeenMs = now, createdMs = now))
-                while (activeInPlaceEntries.size > 4) {
+                while (activeInPlaceEntries.size > 6) {
                     activeInPlaceEntries.removeAt(0)
                 }
                 publishStateAndSyncTv()
 
                 if (isPopupTtsEnabled) {
-                    val side = if (cand.zone == "RIGHT") StreamActivity.PopupSide.RIGHT else StreamActivity.PopupSide.LEFT
+                    val side = if (cand.zone == "PHONE" || cand.zone == "RIGHT") StreamActivity.PopupSide.RIGHT else StreamActivity.PopupSide.LEFT
                     speakPopupTranslation(side, cand.text, thai)
                 }
             } finally {

@@ -754,11 +754,12 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 		for (b in blocks) {
 			if (b.thai.isBlank()) continue
-			val xPx = ((b.leftNorm - 0.006f).coerceIn(0.005f, 0.92f) * parentW).toInt()
-			val yPx = ((b.topNorm - 0.005f).coerceIn(0.005f, 0.92f) * parentH).toInt()
-			val minWPx = ((b.widthNorm + 0.024f).coerceIn(0.12f, 0.56f) * parentW).toInt()
-			val maxWPx = ((b.widthNorm + 0.09f).coerceIn(0.18f, 0.58f) * parentW).toInt()
-			val minHPx = ((b.heightNorm + 0.014f).coerceIn(0.042f, 0.46f) * parentH).toInt()
+			val xPx = ((b.leftNorm - 0.006f).coerceIn(0.005f, 0.94f) * parentW).toInt()
+			val minWPx = ((b.widthNorm + 0.024f).coerceIn(0.12f, 0.70f) * parentW).toInt()
+			val maxWPx = ((b.widthNorm + 0.09f).coerceIn(0.18f, 0.76f) * parentW).toInt()
+			val minHPx = ((b.heightNorm + 0.012f).coerceIn(0.040f, 0.46f) * parentH).toInt()
+			val yPx = ((b.topNorm - 0.005f).coerceIn(0.005f, 0.96f) * parentH).toInt()
+				.coerceAtMost((parentH - minHPx - dpToPx(2)).coerceAtLeast(dpToPx(2)))
 			val clampedX = xPx.coerceAtMost((parentW - minWPx - dpToPx(4)).coerceAtLeast(dpToPx(2)))
 
 			val bgCol = try { Color.parseColor(b.bgColorHex) } catch (_: Exception) { Color.parseColor("#12151E") }
@@ -781,7 +782,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				minWidth = minWPx
 				maxWidth = maxWPx
 				minHeight = minHPx
-				gravity = Gravity.CENTER_VERTICAL or Gravity.START
+				gravity = if (b.zone == "BOTTOM_MISSION") Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
 			}
 			val lp = FrameLayout.LayoutParams(
 				FrameLayout.LayoutParams.WRAP_CONTENT,

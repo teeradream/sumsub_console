@@ -2898,7 +2898,7 @@
                             android:id="@+id/switchPopupRightZone"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="เปิดโซนขวา (มือถือ / แชท / แจ้งเตือน)"
+                            android:text="เปิดโซนมือถือที่ตัวละครถือ / แชทขวา"
                             android:textColor="#EEEEEE"
                             android:textSize="12sp"
                             android:checked="true"/>
@@ -2907,7 +2907,7 @@
                             android:id="@+id/switchAutoHudMission"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="เปิดโซนภารกิจด้านบน (Auto-HUD)"
+                            android:text="เปิดโซนคำแนะนำภารกิจด้านล่างสุดตรงกลาง (GTA 6)"
                             android:textColor="#FFE082"
                             android:textSize="12sp"
                             android:checked="true"/>

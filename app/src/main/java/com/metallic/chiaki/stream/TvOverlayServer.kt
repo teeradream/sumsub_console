@@ -832,22 +832,26 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
         if (!b || !b.th) continue;
         var card = document.createElement('div');
         card.className = 'inplace-card';
-        var xPct = Math.max(0.5, Math.min(92, (b.x || 0) * 100 - 0.6));
-        var yPct = Math.max(0.5, Math.min(92, (b.y || 0) * 100 - 0.5));
-        var wPct = Math.max(12, Math.min(54, (b.w || 0.2) * 100 + 2.4));
-        var hPct = Math.max(4.2, Math.min(46, (b.h || 0.05) * 100 + 1.4));
+        var xPct = Math.max(0.5, Math.min(94, (b.x || 0) * 100 - 0.6));
+        var wPct = Math.max(12, Math.min(68, (b.w || 0.2) * 100 + 2.4));
+        var hPct = Math.max(4.0, Math.min(46, (b.h || 0.05) * 100 + 1.2));
+        var yPct = Math.max(0.5, Math.min(99.2 - hPct, (b.y || 0) * 100 - 0.5));
         if (xPct + wPct > 99) xPct = Math.max(0.5, 99 - wPct);
         var pxH = (hPct / 100.0) * 1080;
         var estLines = Math.max(1, Math.ceil((b.th.length || 12) / Math.max(12, (wPct / 100.0) * 86)));
-        var fontPx = Math.round(Math.max(21, Math.min(34, (pxH / estLines) * 0.64)));
+        var fontPx = Math.round(Math.max(20, Math.min(34, (pxH / estLines) * 0.64)));
         card.style.left = xPct.toFixed(2) + '%';
         card.style.top = yPct.toFixed(2) + '%';
         card.style.minWidth = wPct.toFixed(2) + '%';
-        card.style.maxWidth = Math.min(56, wPct + 8).toFixed(2) + '%';
+        card.style.maxWidth = Math.min(76, wPct + 8).toFixed(2) + '%';
         card.style.minHeight = hPct.toFixed(2) + '%';
         card.style.fontSize = fontPx + 'px';
         card.style.background = b.bg || '#12151E';
         card.style.color = b.fg || '#FFFFFF';
+        if (b.zone === 'BOTTOM_MISSION') {
+          card.style.justifyContent = 'center';
+          card.style.textAlign = 'center';
+        }
         if ((b.bg || '').toUpperCase().indexOf('#F') === 0 || (b.bg || '').toUpperCase().indexOf('#E') === 0) {
           card.style.borderColor = 'rgba(140, 170, 200, 0.72)';
         }
