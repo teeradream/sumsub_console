@@ -2807,12 +2807,12 @@
                         app:strokeColor="#00E676"
                         android:layout_marginBottom="8dp"/>
 
-                    <!-- Auto-HUD In-Place Overlay vs Manual Left/Right Cards -->
+                    <!-- GTA 6 Auto In-Place Overlay Mode vs General Games Manual Left/Right Cards -->
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchAutoPopupMaster"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="เปิดแปลข้อความป๊อปอัป / HUD อัตโนมัติ"
+                        android:text="เปิดแปล HUD อัตโนมัติ (โหมด GTA 6 / เกมทั่วไป)"
                         android:textColor="#FFB74D"
                         android:textSize="13sp"
                         android:textStyle="bold"
@@ -2822,7 +2822,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="รูปแบบการแสดงผล (สลับได้ทันที):"
+                        android:text="เลือกโหมดเกม (สลับได้ทันที):"
                         android:textColor="#AAAAAA"
                         android:textSize="12sp"
                         android:layout_marginBottom="4dp"/>
@@ -2842,7 +2842,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="แปลทับประโยคจริง (Auto)"
+                            android:text="โหมด GTA 6 (แปลทับ)"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:textColor="@color/toggle_btn_text_color"
@@ -2856,7 +2856,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="การ์ดซ้าย–ขวา (กำหนดกรอบ)"
+                            android:text="เกมทั่วไป (การ์ดซ้าย–ขวา)"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:textColor="@color/toggle_btn_text_color"
@@ -2865,7 +2865,7 @@
                             app:strokeWidth="1.5dp"/>
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                    <!-- Popup Zones / Auto-HUD Settings Panel -->
+                    <!-- Popup Zones / GTA 6 Mode Settings Panel -->
                     <LinearLayout
                         android:id="@+id/popupZonesConfigContainer"
                         android:layout_width="match_parent"
@@ -2879,7 +2879,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="ตั้งค่าโซนป๊อปอัป / Auto-HUD (ยกเว้นซับด้านล่าง)"
+                            android:text="ตั้งค่าโซนโหมด GTA 6 / ป๊อปอัป (ยกเว้นซับบทสนทนา)"
                             android:textColor="#FFB74D"
                             android:textSize="11sp"
                             android:textStyle="bold"

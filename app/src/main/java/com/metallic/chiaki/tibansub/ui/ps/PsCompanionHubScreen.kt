@@ -863,25 +863,25 @@ private fun SubtitleLiveSettingsCard(
             colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
         )
 
-        // Auto-HUD In-Place Overlay vs Manual Left/Right Popup Cards
+        // GTA 6 Auto In-Place Overlay Mode vs General Games Manual Left/Right Cards
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "แปลข้อความป๊อปอัป / HUD อัตโนมัติ (ยกเว้นซับด้านล่าง)",
+            text = "โหมดแปล HUD อัตโนมัติ (เฉพาะ GTA 6 / เกมทั่วไป)",
             fontFamily = TibanPromptFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             color = TibanColors.AccentPink
         )
         LiquidGlassToggleRow(
-            title = "เปิดแปลข้อความป๊อปอัป / คำแนะนำ / มือถือในเกม",
-            subtitle = "เลือกสลับได้ตลอดระหว่าง แปลทับประโยคจริง (Auto-HUD) หรือ การ์ดแยกซ้าย–ขวา",
+            title = "เปิดแปล HUD / คำแนะนำ / มือถือในเกม",
+            subtitle = "เลือกสลับได้ตลอดระหว่าง โหมด GTA 6 (แปลทับประโยคจริง) หรือ เกมทั่วไป (การ์ดซ้าย–ขวา)",
             checked = settings.popupZonesMode,
             onCheckedChange = { onUpdate(settings.copy(popupZonesMode = it)) }
         )
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "รูปแบบการแสดงผล (สลับได้ทันที):",
+            text = "เลือกโหมดเกม (สลับได้ทันที):",
             fontFamily = TibanPromptFontFamily,
             fontSize = 12.5.sp,
             color = TibanColors.TextSecondary
@@ -889,13 +889,13 @@ private fun SubtitleLiveSettingsCard(
         Spacer(modifier = Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             LiquidGlassSelectablePill(
-                label = "แปลทับประโยคจริง",
+                label = "โหมด GTA 6 (แปลทับ)",
                 selected = settings.popupDisplayMode == "IN_PLACE",
                 onClick = { onUpdate(settings.copy(popupDisplayMode = "IN_PLACE", popupZonesMode = true)) },
                 modifier = Modifier.weight(1f)
             )
             LiquidGlassSelectablePill(
-                label = "การ์ดซ้าย–ขวา",
+                label = "เกมทั่วไป (การ์ดซ้าย–ขวา)",
                 selected = settings.popupDisplayMode == "CARDS",
                 onClick = { onUpdate(settings.copy(popupDisplayMode = "CARDS", popupZonesMode = true)) },
                 modifier = Modifier.weight(1f)
@@ -905,7 +905,7 @@ private fun SubtitleLiveSettingsCard(
         if (settings.popupDisplayMode == "IN_PLACE") {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Auto-HUD (เลย์เอาต์ GTA 6): สแกนและแปะคำแปลไทยทับประโยคจริงอัตโนมัติ (คำแนะนำซ้าย / มือถือที่ตัวละครถือขึ้นมา / ภารกิจด้านล่างสุดตรงกลาง) + ตัดซับบทสนทนาและป้ายฉาก 3D ออกอัตโนมัติ",
+                text = "โหมด GTA 6 (แปลทับอัตโนมัติ): ออกแบบเฉพาะเลย์เอาต์ GTA 6 — แปะคำแปลไทยทับประโยคจริง (คำแนะนำซ้าย / มือถือที่ตัวละครถือ / ภารกิจล่างสุดตรงกลาง) + ตัดซับบทสนทนาและป้ายฉาก 3D ออกอัตโนมัติ",
                 fontFamily = TibanPromptFontFamily,
                 fontSize = 11.5.sp,
                 color = TibanColors.AccentCyan
@@ -933,7 +933,7 @@ private fun SubtitleLiveSettingsCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             LiquidGlassSelectablePill(
-                label = "ทดสอบตัวอย่างแปลทับตำแหน่งจริงบนทีวีสด",
+                label = "ทดสอบตัวอย่างโหมด GTA 6 บนทีวีสด",
                 selected = false,
                 onClick = { PsBackgroundService.previewInPlaceSample() },
                 modifier = Modifier.fillMaxWidth()

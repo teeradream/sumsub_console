@@ -2365,8 +2365,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 		val hudLabel = when {
 			!isPopupZonesMode -> "HUD: ปิด"
-			popupDisplayMode == "IN_PLACE" -> "HUD: ทับประโยค"
-			else -> "HUD: การ์ดซ้ายขวา"
+			popupDisplayMode == "IN_PLACE" -> "โหมด: GTA 6"
+			else -> "โหมด: การ์ดซ้ายขวา"
 		}
 		val hudColor = when {
 			!isPopupZonesMode -> "#FFFFFF"
