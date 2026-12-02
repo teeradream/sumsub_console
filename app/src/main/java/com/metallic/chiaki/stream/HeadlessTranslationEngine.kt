@@ -196,6 +196,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val textColorHex: String,
         val angleDeg: Float = 0f,
         val lineCount: Int = 1,
+        val boxFingerprint: IntArray? = null,
         var stableTicks: Int = 1,
         var firstSeenMs: Long = System.currentTimeMillis(),
         var lastSeenMs: Long = System.currentTimeMillis()
@@ -205,13 +206,14 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         var block: InPlaceOverlayBlock,
         var lastSeenMs: Long,
         var createdMs: Long,
-        var missedScans: Int = 0
+        var missedScans: Int = 0,
+        var boxFingerprint: IntArray? = null
     )
 
     @Volatile
     private var isScanningAutoHud = false
     private val pendingAutoHudCandidates = mutableListOf<AutoHudCandidate>()
-    private val activeInPlaceEntries = mutableListOf<ActiveInPlaceEntry>()
+    private val activeInPlaceEntries = java.util.concurrent.CopyOnWriteArrayList<ActiveInPlaceEntry>()
     private val translatingInPlaceKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val inPlaceThaiMemoryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var previewInPlaceBlocks: List<InPlaceOverlayBlock>? = null
@@ -374,7 +376,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             isPopupRightVisible = false
         }
         isFilterPopupHudEnabled = cropPrefs.getBoolean("popup_filter_hud", true)
-        popupHoldDurationMs = cropPrefs.getLong("popup_hold_duration_ms", 5000L)
+        popupHoldDurationMs = cropPrefs.getLong("popup_hold_duration_ms", 5000L).coerceIn(2000L, 15000L)
         popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100)
         popupRightVerticalPercent = cropPrefs.getInt("popup_right_vertical_percent", 8).coerceIn(0, 100)
         popupLeftFontSizeSp = cropPrefs.getInt("popup_left_font_size_sp", 18).coerceIn(10, 48)
@@ -847,6 +849,69 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 null
             }
 
+            // Per-Box Pixel Watch (GTA 6 Mode):
+            // - PHONE / MAP_TOOLTIP (solid UI cards): vanish IMMEDIATELY (~0.4s) when their screen pixels change,
+            //   while staying 100% rock-solid (0% flicker) as long as pixels inside that box remain unchanged!
+            // - BOTTOM_MISSION (transparent gold text over moving 3D scene): never false-deleted by 3D motion;
+            //   vanishes cleanly via OCR (~0.65s) as soon as the mission text disappears.
+            // - LEFT tutorial boxes: hold cleanly for user-configured popupHoldDurationMs (2..15s) even after the game fades them out!
+            if (isAutoHudInPlace && activeInPlaceEntries.isNotEmpty()) {
+                val vanishedIds = mutableListOf<String>()
+                var forceHudRescan = false
+                for (entry in activeInPlaceEntries) {
+                    val blk = entry.block
+                    val fp = entry.boxFingerprint
+                    val bx = (w * blk.leftNorm).toInt().coerceIn(0, (w - 1).coerceAtLeast(0))
+                    val by = (h * blk.topNorm).toInt().coerceIn(0, (h - 1).coerceAtLeast(0))
+                    val bw = (w * blk.widthNorm).toInt().coerceIn(12, (w - bx).coerceAtLeast(1))
+                    val bh = (h * blk.heightNorm).toInt().coerceIn(10, (h - by).coerceAtLeast(1))
+                    val curBoxFp = computeRegionLumaFingerprint(capturedBitmap, bx, by, bw, bh)
+                    val boxDiff = if (fp != null) meanLumaDiff(fp, curBoxFp) else 0f
+
+                    when (blk.zone) {
+                        "LEFT" -> {
+                            // Left tutorial: refresh while still visually present; expire strictly after user's popupHoldDurationMs
+                            if (fp != null && boxDiff < 11.5f) {
+                                entry.lastSeenMs = now
+                                entry.missedScans = 0
+                            } else if ((now - entry.lastSeenMs) >= popupHoldDurationMs) {
+                                vanishedIds.add(blk.id)
+                            }
+                        }
+                        "BOTTOM_MISSION" -> {
+                            // Mission text sits over moving 3D background: trigger OCR check on big change, don't blink on camera motion
+                            if (fp != null && boxDiff >= 18.0f) {
+                                forceHudRescan = true
+                            }
+                        }
+                        else -> {
+                            // PHONE / MAP_TOOLTIP: solid card background -> instant vanish when scrolled/closed!
+                            if (fp != null && boxDiff >= 12.5f) {
+                                vanishedIds.add(blk.id)
+                                forceHudRescan = true
+                            } else if (fp != null && boxDiff >= 8.0f) {
+                                // Subtle shift (e.g. scrolling to another gray bubble): stop refreshing & trigger immediate OCR
+                                forceHudRescan = true
+                            } else if (fp != null) {
+                                // Pixels inside this exact box are still identical -> keep rock-solid (0% flicker!)
+                                entry.lastSeenMs = now
+                                entry.missedScans = 0
+                            }
+                        }
+                    }
+                }
+                if (forceHudRescan) {
+                    lastHudFingerprint = null
+                }
+                if (vanishedIds.isNotEmpty()) {
+                    val vanishedSet = vanishedIds.toSet()
+                    mainHandler.post {
+                        val removed = removeActiveInPlaceIf { it.block.id in vanishedSet }
+                        if (removed) publishStateAndSyncTv()
+                    }
+                }
+            }
+
             if (shouldScanPopupsThisTick) {
                 if (isAutoHudInPlace && !isScanningAutoHud) {
                     // Check coarse full-frame pixel-diff (includes bottom-center mission objective & held phone)
@@ -867,12 +932,12 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                             capturedBitmap.copy(Bitmap.Config.ARGB_8888, false)
                         }
                     } else {
-                        // Screen is 100% STATIC: keep all active overlays rock-solid (NEVER prune while static!)
+                        // Static screen: keep non-LEFT overlays frozen; still check LEFT tutorial timer expiration
                         mainHandler.post {
-                            for (entry in activeInPlaceEntries) {
-                                entry.lastSeenMs = now
-                                entry.missedScans = 0
+                            val removedLeft = removeActiveInPlaceIf { entry ->
+                                entry.block.zone == "LEFT" && (now - entry.lastSeenMs) >= popupHoldDurationMs
                             }
+                            if (removedLeft) publishStateAndSyncTv()
                         }
                     }
                 } else if (isManualPopupCards) {
@@ -1273,6 +1338,13 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         return@mapNotNull null
                     }
 
+                    val boxFp = computeRegionLumaFingerprint(
+                        frameBmp,
+                        m.left.coerceIn(0, (fw - 1).coerceAtLeast(0)),
+                        m.top.coerceIn(0, (fh - 1).coerceAtLeast(0)),
+                        (m.right - m.left).coerceAtLeast(12),
+                        (m.bottom - m.top).coerceAtLeast(10)
+                    )
                     AutoHudCandidate(
                         zone = m.zone,
                         leftNorm = (m.left.toFloat() / fw).coerceIn(0.005f, 0.96f),
@@ -1284,6 +1356,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         textColorHex = m.surface.fgHex,
                         angleDeg = m.angleDeg,
                         lineCount = m.lineCount,
+                        boxFingerprint = boxFp,
                         stableTicks = 1,
                         firstSeenMs = now,
                         lastSeenMs = now
@@ -1320,8 +1393,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     kotlin.math.abs(blkCy - candCy) <= 0.055f
                 val sameText = isSimilarText(blk.english, cand.text) ||
                     isNearlyIdenticalPopupText(blk.english, cand.text)
+                val wordOverlap = hasPartialEnglishWordOverlap(blk.english, cand.text)
                 (samePos && sameText) ||
-                    (blk.zone == cand.zone && samePos && kotlin.math.abs(blk.widthNorm - cand.widthNorm) <= 0.06f &&
+                    (blk.zone == cand.zone && samePos && wordOverlap &&
+                        kotlin.math.abs(blk.widthNorm - cand.widthNorm) <= 0.06f &&
                         kotlin.math.abs(blk.heightNorm - cand.heightNorm) <= 0.04f)
             }
             if (activeIdx >= 0) {
@@ -1386,14 +1461,35 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         pruneExpiredInPlaceOverlays(now)
     }
 
+    /**
+     * Thread-safe predicate removal for CopyOnWriteArrayList (avoids Kotlin stdlib MutableIterable.removeAll
+     * which delegates to iterator.remove() and throws UnsupportedOperationException on CopyOnWriteArrayList).
+     */
+    private fun removeActiveInPlaceIf(predicate: (ActiveInPlaceEntry) -> Boolean): Boolean {
+        val toRemove = activeInPlaceEntries.filter(predicate)
+        if (toRemove.isEmpty()) return false
+        return activeInPlaceEntries.removeAll(toRemove.toSet())
+    }
+
+    private fun hasPartialEnglishWordOverlap(a: String, b: String): Boolean {
+        val wa = a.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }.toSet()
+        val wb = b.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }.toSet()
+        if (wa.isEmpty() || wb.isEmpty()) return false
+        val shared = wa.intersect(wb).size
+        return shared.toFloat() / minOf(wa.size, wb.size).coerceAtLeast(1) >= 0.45f
+    }
+
     private fun pruneExpiredInPlaceOverlays(now: Long): Boolean {
-        val before = activeInPlaceEntries.size
-        activeInPlaceEntries.removeAll { entry ->
-            // Require BOTH 2 consecutive missed OCR scans AND >= 1.8s unseen so 1-frame OCR hiccups NEVER cause flicker!
-            // While visible (missedScans == 0), overlays stay indefinitely until you scroll/close/move away!
-            entry.missedScans >= 2 && (now - entry.lastSeenMs) >= 1800L
+        val changed = removeActiveInPlaceIf { entry ->
+            if (entry.block.zone == "LEFT") {
+                // Left tutorial holds for user-configured popupHoldDurationMs (2..15s) after last seen!
+                (now - entry.lastSeenMs) >= popupHoldDurationMs
+            } else {
+                // Non-LEFT overlays (Phone / Map Tooltip / Bottom Mission): vanish immediately once absent from OCR!
+                // (Still protected against false blinks when screen pixels in the box are unchanged!)
+                entry.missedScans >= 1 && (now - entry.lastSeenMs) >= 650L
+            }
         }
-        val changed = activeInPlaceEntries.size != before
         if (changed) publishStateAndSyncTv()
         return changed
     }
@@ -1465,7 +1561,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
                 // Replace only directly overlapping patch in the same zone
                 val yThresh = if (newBlock.zone == "PHONE" || newBlock.zone == "MAP_TOOLTIP") 0.032f else 0.08f
-                activeInPlaceEntries.removeAll { existing ->
+                removeActiveInPlaceIf { existing ->
                     val b = existing.block
                     val exCx = b.leftNorm + b.widthNorm * 0.5f
                     val exCy = b.topNorm + b.heightNorm * 0.5f
@@ -1474,7 +1570,15 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         kotlin.math.abs(exCy - newCy) <= yThresh) ||
                         isSimilarThai(b.thai, newBlock.thai)
                 }
-                activeInPlaceEntries.add(ActiveInPlaceEntry(newBlock, lastSeenMs = now, createdMs = now, missedScans = 0))
+                activeInPlaceEntries.add(
+                    ActiveInPlaceEntry(
+                        block = newBlock,
+                        lastSeenMs = now,
+                        createdMs = now,
+                        missedScans = 0,
+                        boxFingerprint = cand.boxFingerprint
+                    )
+                )
                 while (activeInPlaceEntries.size > 12) {
                     activeInPlaceEntries.removeAt(0)
                 }

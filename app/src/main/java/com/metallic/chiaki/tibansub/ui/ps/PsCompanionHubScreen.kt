@@ -1078,21 +1078,51 @@ private fun SubtitleLiveSettingsCard(
         }
 
         Spacer(modifier = Modifier.height(6.dp))
+        val isInPlaceMode = settings.popupDisplayMode == "IN_PLACE"
+        val holdSec = (settings.popupHoldDurationMs / 1000L).toInt().coerceIn(2, 15)
         Text(
-            text = "เวลาค้างกล่องป๊อปอัป:",
+            text = if (isInPlaceMode) {
+                "เวลาโชว์คำแนะนำฝั่งซ้าย (โหมด GTA 6): $holdSec วินาที"
+            } else {
+                "เวลาค้างกล่องป๊อปอัป: $holdSec วินาที"
+            },
             fontFamily = TibanPromptFontFamily,
+            fontWeight = FontWeight.Medium,
             fontSize = 12.5.sp,
-            color = TibanColors.TextSecondary
+            color = if (isInPlaceMode) TibanColors.AccentCyan else TibanColors.TextSecondary
         )
+        if (isInPlaceMode) {
+            Text(
+                text = "ส่วนอื่นที่แปลทับ (มือถือ / การ์ดแผนที่ / ภารกิจ) จะหายไปทันทีเมื่อไม่เจอข้อความนั้นแล้ว",
+                fontFamily = TibanPromptFontFamily,
+                fontSize = 11.sp,
+                color = TibanColors.TextSecondary
+            )
+        }
         Spacer(modifier = Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(3000L to "3 วิ", 5000L to "5 วิ", 8000L to "8 วิ").forEach { (ms, label) ->
+            listOf(3000L to "3 วิ", 5000L to "5 วิ", 8000L to "8 วิ", 12000L to "12 วิ").forEach { (ms, label) ->
                 LiquidGlassSelectablePill(
                     label = label,
                     selected = settings.popupHoldDurationMs == ms,
                     onClick = { onUpdate(settings.copy(popupHoldDurationMs = ms)) }
                 )
             }
+        }
+        if (isInPlaceMode) {
+            Slider(
+                value = holdSec.toFloat(),
+                onValueChange = { raw ->
+                    val sec = raw.roundToInt().coerceIn(2, 15)
+                    onUpdate(settings.copy(popupHoldDurationMs = sec * 1000L))
+                },
+                valueRange = 2f..15f,
+                steps = 12,
+                colors = SliderDefaults.colors(
+                    thumbColor = TibanColors.AccentCyan,
+                    activeTrackColor = TibanColors.AccentMint
+                )
+            )
         }
 
         Spacer(modifier = Modifier.height(6.dp))
