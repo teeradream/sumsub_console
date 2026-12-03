@@ -1505,10 +1505,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 } else {
                     val translated = if (cand.zone == "LEFT" || cand.zone == "BOTTOM_MISSION") {
                         val (protectedEn, btnTokens) = protectPsButtonsForTranslation(cand.text)
-                        val rawThai = translateToThai(protectedEn, isPopup = true).trim()
+                        val rawThai = translateToThai(protectedEn, isPopup = true, inPlaceZone = cand.zone).trim()
                         restorePsButtonsAfterTranslation(rawThai, btnTokens)
                     } else {
-                        translateToThai(cand.text, isPopup = true).trim()
+                        translateToThai(cand.text, isPopup = true, inPlaceZone = cand.zone).trim()
                     }
                     if (translated.isNotEmpty()) {
                         if (inPlaceThaiMemoryCache.size > 300) inPlaceThaiMemoryCache.clear()
@@ -1915,12 +1915,21 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             ?: StreamActivity.TranslationProvider.CUSTOM.defaultEndpoint
     }
 
-    private suspend fun translateToThai(englishText: String, isPopup: Boolean = false): String = withContext(Dispatchers.IO) {
+    private suspend fun translateToThai(
+        englishText: String,
+        isPopup: Boolean = false,
+        inPlaceZone: String? = null
+    ): String = withContext(Dispatchers.IO) {
         val provider = activeTranslationProvider
         val apiKey = getProviderApiKey(provider)
         val isUsingAi = provider != StreamActivity.TranslationProvider.GOOGLE_FREE && apiKey.isNotEmpty()
         val useCache = isLocalCacheEnabled && !englishText.contains("|||")
-        val cacheKey = if (isUsingAi) "ai_${if (isPopup) "pop" else "sub"}" else "free_${if (isPopup) "pop" else "sub"}"
+        val cacheScope = when {
+            inPlaceZone != null -> "gta6_${inPlaceZone.lowercase()}"
+            isPopup -> "pop"
+            else -> "sub"
+        }
+        val cacheKey = if (isUsingAi) "ai_$cacheScope" else "free_$cacheScope"
 
         if (useCache) {
             val cached = translationCacheDb.get(cacheKey, englishText)
@@ -1930,14 +1939,18 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         if (isUsingAi) {
             try {
                 val aiResult = when (provider) {
-                    StreamActivity.TranslationProvider.GEMINI -> translateWithGemini(englishText, apiKey, getProviderModel(provider), isPopup)
+                    StreamActivity.TranslationProvider.GEMINI -> translateWithGemini(
+                        englishText, apiKey, getProviderModel(provider), isPopup, inPlaceZone
+                    )
                     StreamActivity.TranslationProvider.GROQ,
                     StreamActivity.TranslationProvider.CEREBRAS,
                     StreamActivity.TranslationProvider.OPENAI,
                     StreamActivity.TranslationProvider.OPENROUTER,
                     StreamActivity.TranslationProvider.CUSTOM -> {
                         val endpoint = if (provider == StreamActivity.TranslationProvider.CUSTOM) getCustomEndpointUrl() else provider.defaultEndpoint
-                        translateWithOpenAiCompatible(englishText, endpoint, apiKey, getProviderModel(provider), provider, isPopup)
+                        translateWithOpenAiCompatible(
+                            englishText, endpoint, apiKey, getProviderModel(provider), provider, isPopup, inPlaceZone
+                        )
                     }
                     StreamActivity.TranslationProvider.GOOGLE_FREE -> null
                 }
@@ -1957,11 +1970,23 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         freeResult
     }
 
-    private fun buildTranslationPrompt(englishText: String, isPopup: Boolean): String {
-        return if (isPopup) {
-            "Translate this in-game tutorial box or phone text message from English into complete, accurate, natural modern Thai (casual American texting/slang tone when it's a chat message). Do NOT summarize, shorten, or omit any words or sentences. Keep PlayStation button labels exactly as L1, L2, L3, R1, R2, R3, OPTION, TOUCHPAD, or arrows → ← ↑ ↓ (and keep any PSBTN0X placeholders untouched). Ignore stray garbled icon/emoji artifacts. If it begins with 'Name: message', keep the format 'ชื่อ: ข้อความ'. Return ONLY the Thai translation:\n$englishText"
-        } else {
-            "Translate this American video game subtitle (GTA style) from English into raw, realistic, modern spoken Thai. Use authentic modern Thai slang, street pronouns (กู/มึง/แก/เพื่อน/พวก), uncensored profanity (แม่ง/เชี่ย/เหี้ย/ฉิบหาย/โคตร), and natural exclamations (เฮ้ย/โห/จริงดิ/เก็ตป่ะ/ว่ะ) matching the speaker's American attitude—never stiff textbook Thai or polite ครับ/ค่ะ unless explicitly formal. Return ONLY the Thai translation:\n$englishText"
+    private fun buildTranslationPrompt(
+        englishText: String,
+        isPopup: Boolean,
+        inPlaceZone: String? = null
+    ): String {
+        return when (inPlaceZone) {
+            "PHONE" ->
+                "Translate this GTA 6 in-game smartphone chat message into ultra-concise, natural modern Thai texting slang so it fits tightly inside a small phone chat bubble with large readable text. Keep full meaning, drop wordy filler or stiff polite ครับ/ค่ะ, ignore garbled icons, and keep 'ชื่อ: ข้อความ' compact if a sender name is present. Return ONLY the concise Thai text:\n$englishText"
+            "MAP_TOOLTIP" ->
+                "Translate this GTA 6 map location/mission tooltip card into crisp, concise, natural Thai game UI text that fits tightly inside a compact map card. Keep character/place names, numbers, safe codes, and dollar amounts intact. Avoid wordy phrasing. Return ONLY the concise Thai text:\n$englishText"
+            "LEFT", "BOTTOM_MISSION" ->
+                "Translate this GTA 6 HUD tip or mission objective into concise, punchy, crystal-clear Thai game UI text so it stays big and readable. Keep PlayStation button labels (L1, L2, L3, R1, R2, R3, OPTION, TOUCHPAD, arrows → ← ↑ ↓) and any PSBTN0X placeholders untouched. Return ONLY the concise Thai text:\n$englishText"
+            else -> if (isPopup) {
+                "Translate this in-game tutorial box or phone text message from English into complete, accurate, natural modern Thai (casual American texting/slang tone when it's a chat message). Do NOT summarize, shorten, or omit any words or sentences. Keep PlayStation button labels exactly as L1, L2, L3, R1, R2, R3, OPTION, TOUCHPAD, or arrows → ← ↑ ↓ (and keep any PSBTN0X placeholders untouched). Ignore stray garbled icon/emoji artifacts. If it begins with 'Name: message', keep the format 'ชื่อ: ข้อความ'. Return ONLY the Thai translation:\n$englishText"
+            } else {
+                "Translate this American video game subtitle (GTA style) from English into raw, realistic, modern spoken Thai. Use authentic modern Thai slang, street pronouns (กู/มึง/แก/เพื่อน/พวก), uncensored profanity (แม่ง/เชี่ย/เหี้ย/ฉิบหาย/โคตร), and natural exclamations (เฮ้ย/โห/จริงดิ/เก็ตป่ะ/ว่ะ) matching the speaker's American attitude—never stiff textbook Thai or polite ครับ/ค่ะ unless explicitly formal. Return ONLY the Thai translation:\n$englishText"
+            }
         }
     }
 
@@ -1976,71 +2001,96 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         return cleaned.ifEmpty { null }
     }
 
-    private fun translateWithGemini(englishText: String, apiKey: String, model: String, isPopup: Boolean): String? {
-        val prompt = buildTranslationPrompt(englishText, isPopup)
-        val lowerModel = model.lowercase()
-        try {
-            val conn = (URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("x-goog-api-key", apiKey)
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Api-Revision", "2026-05-20")
-                connectTimeout = 4000
-                readTimeout = 5000
-                doOutput = true
-            }
-            val genConfig = JSONObject().apply {
-                put("max_output_tokens", 240)
-                when {
-                    lowerModel.contains("2.5-flash-lite") -> {}
-                    lowerModel.contains("3.5-flash-lite") || lowerModel.contains("3.6-flash") || lowerModel.contains("3-flash") ->
-                        put("thinking_level", "minimal")
-                    lowerModel.contains("3.8-flash") || lowerModel.contains("2.5-flash") || lowerModel.contains("4-argon") ->
-                        put("thinking_level", "low")
+    private fun isModernGeminiNoSamplingParams(modelName: String): Boolean {
+        val m = modelName.lowercase()
+        return m.contains("gemini-3.5") ||
+            m.contains("gemini-3.6") ||
+            m.contains("gemini-3.7") ||
+            m.contains("gemini-3.8") ||
+            m.contains("gemini-4")
+    }
+
+    private fun translateWithGemini(
+        englishText: String,
+        apiKey: String,
+        model: String,
+        isPopup: Boolean,
+        inPlaceZone: String? = null
+    ): String? {
+        val prompt = buildTranslationPrompt(englishText, isPopup, inPlaceZone)
+        val interactionModels = listOf(model, "gemini-3.1-flash-lite").distinct()
+        for (candidate in interactionModels) {
+            val lowerCandidate = candidate.lowercase()
+            try {
+                val conn = (URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("x-goog-api-key", apiKey)
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Api-Revision", "2026-05-20")
+                    connectTimeout = 4000
+                    readTimeout = 5000
+                    doOutput = true
                 }
-            }
-            val body = JSONObject().apply {
-                put("model", model)
-                put("store", false)
-                put("input", prompt)
-                put("generation_config", genConfig)
-            }
-            conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
-            if (conn.responseCode in 200..299) {
-                val resText = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                val json = JSONObject(resText)
-                val sb = StringBuilder()
-                val steps = json.optJSONArray("steps")
-                if (steps != null) {
-                    for (i in 0 until steps.length()) {
-                        val step = steps.getJSONObject(i)
-                        if (step.optString("type") == "model_output") {
-                            val content = step.optJSONArray("content") ?: continue
-                            for (j in 0 until content.length()) {
-                                val item = content.getJSONObject(j)
-                                if (item.optString("type") == "text") sb.append(item.optString("text", ""))
+                val genConfig = JSONObject().apply {
+                    put("max_output_tokens", if (inPlaceZone != null) 160 else 240)
+                    when {
+                        lowerCandidate.contains("2.5-flash-lite") -> {}
+                        lowerCandidate.contains("3.5-flash-lite") ||
+                            lowerCandidate.contains("3.1-flash-lite") ||
+                            lowerCandidate.contains("3.6-flash") ||
+                            lowerCandidate.contains("3-flash") ->
+                            put("thinking_level", "minimal")
+                        lowerCandidate.contains("3.8-flash") ||
+                            lowerCandidate.contains("2.5-flash") ||
+                            lowerCandidate.contains("4-argon") ||
+                            lowerCandidate.contains("4-neon") ||
+                            lowerCandidate.contains("4-hydrogen") ->
+                            put("thinking_level", "low")
+                    }
+                }
+                val body = JSONObject().apply {
+                    put("model", candidate)
+                    put("store", false)
+                    put("input", prompt)
+                    put("generation_config", genConfig)
+                }
+                conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
+                if (conn.responseCode in 200..299) {
+                    val resText = conn.inputStream.bufferedReader().use { it.readText() }
+                    conn.disconnect()
+                    val json = JSONObject(resText)
+                    val sb = StringBuilder()
+                    val steps = json.optJSONArray("steps")
+                    if (steps != null) {
+                        for (i in 0 until steps.length()) {
+                            val step = steps.getJSONObject(i)
+                            if (step.optString("type") == "model_output") {
+                                val content = step.optJSONArray("content") ?: continue
+                                for (j in 0 until content.length()) {
+                                    val item = content.getJSONObject(j)
+                                    if (item.optString("type") == "text") sb.append(item.optString("text", ""))
+                                }
                             }
                         }
                     }
-                }
-                if (sb.isEmpty()) {
-                    val outputs = json.optJSONArray("outputs")
-                    if (outputs != null) {
-                        for (i in 0 until outputs.length()) {
-                            val out = outputs.getJSONObject(i)
-                            if (out.optString("type") == "text") sb.append(out.optString("text", ""))
+                    if (sb.isEmpty()) {
+                        val outputs = json.optJSONArray("outputs")
+                        if (outputs != null) {
+                            for (i in 0 until outputs.length()) {
+                                val out = outputs.getJSONObject(i)
+                                if (out.optString("type") == "text") sb.append(out.optString("text", ""))
+                            }
                         }
                     }
+                    val parsed = cleanAiTranslationOutput(sb.toString())
+                    if (parsed != null) return parsed
+                } else {
+                    conn.disconnect()
                 }
-                val parsed = cleanAiTranslationOutput(sb.toString())
-                if (parsed != null) return parsed
-            } else {
-                conn.disconnect()
-            }
-        } catch (_: Exception) {}
+            } catch (_: Exception) {}
+        }
 
-        val modelsToTry = if (lowerModel == "gemini-2.5-flash-lite") listOf(model) else listOf(model, "gemini-2.5-flash-lite")
+        val modelsToTry = listOf(model, "gemini-3.1-flash-lite", "gemini-2.5-flash-lite").distinct()
         for (candidate in modelsToTry) {
             try {
                 val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -2059,8 +2109,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     }
                 }
                 val genConfig = JSONObject().apply {
-                    put("temperature", 0.35)
-                    put("maxOutputTokens", 240)
+                    // Gemini 3.5+ / 4.x models reject deprecated sampling params (temperature/top_p/top_k)
+                    if (!isModernGeminiNoSamplingParams(candidate)) {
+                        put("temperature", 0.35)
+                    }
+                    put("maxOutputTokens", if (inPlaceZone != null) 160 else 240)
                     if (candidate.lowercase().contains("2.5-flash")) {
                         put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
                     }
@@ -2097,12 +2150,21 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         apiKey: String,
         model: String,
         provider: StreamActivity.TranslationProvider,
-        isPopup: Boolean
+        isPopup: Boolean,
+        inPlaceZone: String? = null
     ): String? {
-        val systemPrompt = if (isPopup) {
-            "You are a fast video game translator. Translate the given English HUD popup, tutorial tip, or in-game phone message into complete, natural modern Thai (casual American texting/slang tone for messages, without summarizing). Return ONLY the Thai text."
-        } else {
-            "You are a fast American video game subtitle translator (GTA style). Translate the given English subtitle into raw, realistic, modern spoken Thai using authentic Thai slang, street pronouns, uncensored profanity, and natural modern exclamations matching the speaker's attitude—never stiff textbook Thai. Return ONLY the Thai text."
+        val systemPrompt = when (inPlaceZone) {
+            "PHONE" ->
+                "You are a fast GTA 6 translator. Translate this smartphone chat message into ultra-concise, natural modern Thai texting slang that fits tightly inside a small chat bubble with large readable text. Keep full meaning, skip filler/formal ครับ/ค่ะ, and keep 'ชื่อ: ข้อความ' compact. Return ONLY the Thai text."
+            "MAP_TOOLTIP" ->
+                "You are a fast GTA 6 UI translator. Translate this map location/mission card into crisp, concise Thai game UI text that fits tightly in a compact dark card. Keep character/place names, numbers, safe codes, and dollar amounts intact. Return ONLY the Thai text."
+            "LEFT", "BOTTOM_MISSION" ->
+                "You are a fast GTA 6 UI translator. Translate this tutorial tip or mission objective into concise, punchy Thai game UI text. Keep PlayStation button labels (L1/L2/L3/R1/R2/R3/OPTION/TOUCHPAD) and PSBTN0X placeholders untouched. Return ONLY the Thai text."
+            else -> if (isPopup) {
+                "You are a fast video game translator. Translate the given English HUD popup, tutorial tip, or in-game phone message into complete, natural modern Thai (casual American texting/slang tone for messages, without summarizing). Return ONLY the Thai text."
+            } else {
+                "You are a fast American video game subtitle translator (GTA style). Translate the given English subtitle into raw, realistic, modern spoken Thai using authentic Thai slang, street pronouns, uncensored profanity, and natural modern exclamations matching the speaker's attitude—never stiff textbook Thai. Return ONLY the Thai text."
+            }
         }
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -2200,53 +2262,59 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     }
 
     private fun synthesizeGeminiTts(thaiText: String, voiceName: String, timestamp: Long): File? {
-        return try {
-            val conn = (URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("x-goog-api-key", geminiApiKey)
-                setRequestProperty("Content-Type", "application/json")
-                connectTimeout = 6000
-                readTimeout = 10000
-                doOutput = true
-            }
-            val body = JSONObject().apply {
-                put("model", "gemini-3.8-flash-lite-tts")
-                put("input", JSONArray().put(
-                    JSONObject().put("type", "user_input").put("content", JSONArray().put(
-                        JSONObject().put("type", "text").put("text", thaiText)
+        val ttsModels = listOf("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
+        for (ttsModel in ttsModels) {
+            try {
+                val conn = (URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("x-goog-api-key", geminiApiKey)
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Api-Revision", "2026-05-20")
+                    connectTimeout = 6000
+                    readTimeout = 10000
+                    doOutput = true
+                }
+                val body = JSONObject().apply {
+                    put("model", ttsModel)
+                    put("store", false)
+                    put("input", JSONArray().put(
+                        JSONObject().put("type", "user_input").put("content", JSONArray().put(
+                            JSONObject().put("type", "text").put("text", thaiText)
+                        ))
                     ))
-                ))
-                put("response_format", JSONObject().put("type", "audio"))
-                put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", voiceName))))
-            }
-            conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
-            if (conn.responseCode !in 200..299) {
+                    put("response_format", JSONObject().put("type", "audio"))
+                    put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", voiceName))))
+                }
+                conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
+                if (conn.responseCode !in 200..299) {
+                    conn.disconnect()
+                    continue
+                }
+                val resText = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
-                return null
-            }
-            val resText = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
-            val json = JSONObject(resText)
-            val steps = json.optJSONArray("steps") ?: return null
-            var base64Audio: String? = null
-            for (i in 0 until steps.length()) {
-                val step = steps.getJSONObject(i)
-                if (step.optString("type") == "model_output") {
-                    val content = step.optJSONArray("content") ?: continue
-                    for (j in 0 until content.length()) {
-                        val item = content.getJSONObject(j)
-                        if (item.optString("type") == "audio") base64Audio = item.optString("data", "")
+                val json = JSONObject(resText)
+                val steps = json.optJSONArray("steps") ?: continue
+                var base64Audio: String? = null
+                for (i in 0 until steps.length()) {
+                    val step = steps.getJSONObject(i)
+                    if (step.optString("type") == "model_output") {
+                        val content = step.optJSONArray("content") ?: continue
+                        for (j in 0 until content.length()) {
+                            val item = content.getJSONObject(j)
+                            if (item.optString("type") == "audio") base64Audio = item.optString("data", "")
+                        }
                     }
                 }
+                if (base64Audio.isNullOrEmpty()) continue
+                val bytes = Base64.decode(base64Audio, Base64.DEFAULT)
+                val outFile = File(appContext.cacheDir, "gemini_tts_bg_${timestamp}.wav")
+                outFile.writeBytes(bytes)
+                return outFile
+            } catch (_: Exception) {
+                continue
             }
-            if (base64Audio.isNullOrEmpty()) return null
-            val bytes = Base64.decode(base64Audio, Base64.DEFAULT)
-            val outFile = File(appContext.cacheDir, "gemini_tts_bg_${timestamp}.wav")
-            outFile.writeBytes(bytes)
-            outFile
-        } catch (_: Exception) {
-            null
         }
+        return null
     }
 
     private fun enqueueGeminiAudio(wavFile: File) {

@@ -4340,92 +4340,105 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		return cleaned.ifEmpty { null }
 	}
 
+	private fun isModernGeminiNoSamplingParams(modelName: String): Boolean {
+		val m = modelName.lowercase()
+		return m.contains("gemini-3.5") ||
+			m.contains("gemini-3.6") ||
+			m.contains("gemini-3.7") ||
+			m.contains("gemini-3.8") ||
+			m.contains("gemini-4")
+	}
+
 	private fun translateWithGemini(englishText: String, apiKey: String, model: String, isPopup: Boolean): String? {
 		val prompt = buildTranslationPrompt(englishText, isPopup)
-		val lowerModel = model.lowercase()
 
-		// Primary fast path: Gemini Interactions API (store=false + minimal/off thinking for lowest latency)
-		try {
-			val conn = (URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as java.net.HttpURLConnection).apply {
-				requestMethod = "POST"
-				setRequestProperty("x-goog-api-key", apiKey)
-				setRequestProperty("Content-Type", "application/json")
-				setRequestProperty("Api-Revision", "2026-05-20")
-				connectTimeout = 4000
-				readTimeout = 5000
-				doOutput = true
-			}
+		// Primary fast path: Gemini Interactions API (current stable gemini-3.5-flash-lite -> gemini-3.1-flash-lite)
+		val interactionModels = listOf(model, "gemini-3.1-flash-lite").distinct()
+		for (candidateModel in interactionModels) {
+			val lowerCandidate = candidateModel.lowercase()
+			try {
+				val conn = (URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as java.net.HttpURLConnection).apply {
+					requestMethod = "POST"
+					setRequestProperty("x-goog-api-key", apiKey)
+					setRequestProperty("Content-Type", "application/json")
+					setRequestProperty("Api-Revision", "2026-05-20")
+					connectTimeout = 4000
+					readTimeout = 5000
+					doOutput = true
+				}
 
-			val genConfig = org.json.JSONObject().apply {
-				put("max_output_tokens", 240)
-				when {
-					lowerModel.contains("2.5-flash-lite") -> {
-						// Thinking is Off by default on gemini-2.5-flash-lite
-					}
-					lowerModel.contains("3.5-flash-lite") || lowerModel.contains("3.6-flash") || lowerModel.contains("3-flash") -> {
-						put("thinking_level", "minimal")
-					}
-					lowerModel.contains("3.8-flash") || lowerModel.contains("2.5-flash") || lowerModel.contains("4-argon") -> {
-						put("thinking_level", "low")
+				val genConfig = org.json.JSONObject().apply {
+					put("max_output_tokens", 240)
+					when {
+						lowerCandidate.contains("2.5-flash-lite") -> {}
+						lowerCandidate.contains("3.5-flash-lite") ||
+							lowerCandidate.contains("3.1-flash-lite") ||
+							lowerCandidate.contains("3.6-flash") ||
+							lowerCandidate.contains("3-flash") -> {
+							put("thinking_level", "minimal")
+						}
+						lowerCandidate.contains("3.8-flash") ||
+							lowerCandidate.contains("2.5-flash") ||
+							lowerCandidate.contains("4-argon") ||
+							lowerCandidate.contains("4-neon") ||
+							lowerCandidate.contains("4-hydrogen") -> {
+							put("thinking_level", "low")
+						}
 					}
 				}
-			}
 
-			val body = org.json.JSONObject().apply {
-				put("model", model)
-				put("store", false)
-				put("input", prompt)
-				put("generation_config", genConfig)
-			}
+				val body = org.json.JSONObject().apply {
+					put("model", candidateModel)
+					put("store", false)
+					put("input", prompt)
+					put("generation_config", genConfig)
+				}
 
-			conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
-			if (conn.responseCode in 200..299) {
-				val resText = conn.inputStream.bufferedReader().use { it.readText() }
-				conn.disconnect()
-				val json = org.json.JSONObject(resText)
+				conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
+				if (conn.responseCode in 200..299) {
+					val resText = conn.inputStream.bufferedReader().use { it.readText() }
+					conn.disconnect()
+					val json = org.json.JSONObject(resText)
 
-				val sb = StringBuilder()
-				val steps = json.optJSONArray("steps")
-				if (steps != null) {
-					for (i in 0 until steps.length()) {
-						val step = steps.getJSONObject(i)
-						if (step.optString("type") == "model_output") {
-							val content = step.optJSONArray("content") ?: continue
-							for (j in 0 until content.length()) {
-								val item = content.getJSONObject(j)
-								if (item.optString("type") == "text") {
-									sb.append(item.optString("text", ""))
+					val sb = StringBuilder()
+					val steps = json.optJSONArray("steps")
+					if (steps != null) {
+						for (i in 0 until steps.length()) {
+							val step = steps.getJSONObject(i)
+							if (step.optString("type") == "model_output") {
+								val content = step.optJSONArray("content") ?: continue
+								for (j in 0 until content.length()) {
+									val item = content.getJSONObject(j)
+									if (item.optString("type") == "text") {
+										sb.append(item.optString("text", ""))
+									}
 								}
 							}
 						}
 					}
-				}
-				if (sb.isEmpty()) {
-					val outputs = json.optJSONArray("outputs")
-					if (outputs != null) {
-						for (i in 0 until outputs.length()) {
-							val out = outputs.getJSONObject(i)
-							if (out.optString("type") == "text") {
-								sb.append(out.optString("text", ""))
+					if (sb.isEmpty()) {
+						val outputs = json.optJSONArray("outputs")
+						if (outputs != null) {
+							for (i in 0 until outputs.length()) {
+								val out = outputs.getJSONObject(i)
+								if (out.optString("type") == "text") {
+									sb.append(out.optString("text", ""))
+								}
 							}
 						}
 					}
+					val parsed = cleanAiTranslationOutput(sb.toString())
+					if (parsed != null) return parsed
+				} else {
+					conn.disconnect()
 				}
-				val parsed = cleanAiTranslationOutput(sb.toString())
-				if (parsed != null) return parsed
-			} else {
-				conn.disconnect()
+			} catch (e: Exception) {
+				android.util.Log.w("PSTranslatorAPI", "Gemini Interactions fallback ($candidateModel): ${e.message}")
 			}
-		} catch (e: Exception) {
-			android.util.Log.w("PSTranslatorAPI", "Gemini Interactions fallback to generateContent: ${e.message}")
 		}
 
-		// Secondary fallback path: classic generateContent endpoint (try selected model, then gemini-2.5-flash-lite with thinkingBudget=0)
-		val modelsToTry = if (lowerModel == "gemini-2.5-flash-lite") {
-			listOf(model)
-		} else {
-			listOf(model, "gemini-2.5-flash-lite")
-		}
+		// Secondary fallback path: classic generateContent endpoint
+		val modelsToTry = listOf(model, "gemini-3.1-flash-lite", "gemini-2.5-flash-lite").distinct()
 
 		for (candidateModel in modelsToTry) {
 			try {
@@ -4455,7 +4468,10 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 					}
 				}
 				val genConfig = org.json.JSONObject().apply {
-					put("temperature", 0.35)
+					// Gemini 3.5+ / 4.x models reject deprecated sampling params (temperature/top_p/top_k)
+					if (!isModernGeminiNoSamplingParams(candidateModel)) {
+						put("temperature", 0.35)
+					}
 					put("maxOutputTokens", 240)
 					if (candidateModel.lowercase().contains("2.5-flash")) {
 						put("thinkingConfig", org.json.JSONObject().put("thinkingBudget", 0))
@@ -4767,70 +4783,76 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	}
 
 	private fun synthesizeGeminiTts(thaiText: String, voiceName: String, timestamp: Long): java.io.File? {
-		return try {
-			val conn = (URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as java.net.HttpURLConnection).apply {
-				requestMethod = "POST"
-				setRequestProperty("x-goog-api-key", geminiApiKey)
-				setRequestProperty("Content-Type", "application/json")
-				connectTimeout = 6000
-				readTimeout = 10000
-				doOutput = true
-			}
+		val ttsModels = listOf("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
+		for (ttsModel in ttsModels) {
+			try {
+				val conn = (URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as java.net.HttpURLConnection).apply {
+					requestMethod = "POST"
+					setRequestProperty("x-goog-api-key", geminiApiKey)
+					setRequestProperty("Content-Type", "application/json")
+					setRequestProperty("Api-Revision", "2026-05-20")
+					connectTimeout = 6000
+					readTimeout = 10000
+					doOutput = true
+				}
 
-			val body = org.json.JSONObject().apply {
-				put("model", "gemini-3.8-flash-lite-tts")
-				put("input", JSONArray().put(
-					org.json.JSONObject().apply {
-						put("type", "user_input")
-						put("content", JSONArray().put(
-							org.json.JSONObject().apply {
-								put("type", "text")
-								put("text", thaiText)
-							}
-						))
-					}
-				))
-				put("response_format", org.json.JSONObject().put("type", "audio"))
-				put("generation_config", org.json.JSONObject().put(
-					"speech_config", JSONArray().put(
-						org.json.JSONObject().put("voice", voiceName)
-					)
-				))
-			}
+				val body = org.json.JSONObject().apply {
+					put("model", ttsModel)
+					put("store", false)
+					put("input", JSONArray().put(
+						org.json.JSONObject().apply {
+							put("type", "user_input")
+							put("content", JSONArray().put(
+								org.json.JSONObject().apply {
+									put("type", "text")
+									put("text", thaiText)
+								}
+							))
+						}
+					))
+					put("response_format", org.json.JSONObject().put("type", "audio"))
+					put("generation_config", org.json.JSONObject().put(
+						"speech_config", JSONArray().put(
+							org.json.JSONObject().put("voice", voiceName)
+						)
+					))
+				}
 
-			conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
-			if (conn.responseCode !in 200..299) {
+				conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
+				if (conn.responseCode !in 200..299) {
+					conn.disconnect()
+					continue
+				}
+				val resText = conn.inputStream.bufferedReader().use { it.readText() }
 				conn.disconnect()
-				return null
-			}
-			val resText = conn.inputStream.bufferedReader().use { it.readText() }
-			conn.disconnect()
 
-			val json = org.json.JSONObject(resText)
-			val steps = json.optJSONArray("steps") ?: return null
-			var base64Audio: String? = null
-			for (i in 0 until steps.length()) {
-				val step = steps.getJSONObject(i)
-				if (step.optString("type") == "model_output") {
-					val content = step.optJSONArray("content") ?: continue
-					for (j in 0 until content.length()) {
-						val item = content.getJSONObject(j)
-						if (item.optString("type") == "audio") {
-							base64Audio = item.optString("data", "")
+				val json = org.json.JSONObject(resText)
+				val steps = json.optJSONArray("steps") ?: continue
+				var base64Audio: String? = null
+				for (i in 0 until steps.length()) {
+					val step = steps.getJSONObject(i)
+					if (step.optString("type") == "model_output") {
+						val content = step.optJSONArray("content") ?: continue
+						for (j in 0 until content.length()) {
+							val item = content.getJSONObject(j)
+							if (item.optString("type") == "audio") {
+								base64Audio = item.optString("data", "")
+							}
 						}
 					}
 				}
-			}
-			if (base64Audio.isNullOrEmpty()) return null
+				if (base64Audio.isNullOrEmpty()) continue
 
-			val audioBytes = Base64.decode(base64Audio, Base64.DEFAULT)
-			val outFile = java.io.File(cacheDir, "gemini_tts_${timestamp}.wav")
-			outFile.writeBytes(audioBytes)
-			outFile
-		} catch (e: Exception) {
-			android.util.Log.w("PSTranslatorGemini", "Gemini TTS fallback: ${e.message}")
-			null
+				val audioBytes = Base64.decode(base64Audio, Base64.DEFAULT)
+				val outFile = java.io.File(cacheDir, "gemini_tts_${timestamp}.wav")
+				outFile.writeBytes(audioBytes)
+				return outFile
+			} catch (e: Exception) {
+				android.util.Log.w("PSTranslatorGemini", "Gemini TTS fallback ($ttsModel): ${e.message}")
+				continue
+			}
 		}
+		return null
 	}
 
 	private fun enqueueGeminiAudio(wavFile: java.io.File) {
