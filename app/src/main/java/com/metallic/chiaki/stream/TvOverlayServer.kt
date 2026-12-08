@@ -568,15 +568,15 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
   .inplace-card {
     position: absolute;
     padding: 1px 4px;
-    border-radius: 3px;
-    font-family: 'GTAPromptSemiBold', 'GTAPromptLight', 'Noto Sans Thai', 'Leelawadee UI', 'Tahoma', sans-serif;
-    font-weight: 600;
-    line-height: 1.16;
+    border-radius: 4px;
+    font-family: 'GTAPromptLight', 'GTAPromptSemiBold', 'Noto Sans Thai', 'Leelawadee UI', 'Tahoma', sans-serif;
+    font-weight: 500;
+    line-height: 1.15;
     word-wrap: break-word;
     overflow: hidden;
-    box-shadow: none;
     border: none;
     box-sizing: border-box;
+    opacity: 0.94;
     transform-origin: center center;
     transition: left 0.14s linear, top 0.14s linear, transform 0.14s linear;
     display: flex;
@@ -875,6 +875,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
         card.style.height = hPct.toFixed(2) + '%';
         card.style.fontSize = startFont + 'px';
         card.style.background = b.bg || '#1C2029';
+        card.style.boxShadow = '0 0 7px 2px ' + (b.bg || '#1C2029');
         card.style.color = b.fg || '#FFFFFF';
         card.style.transform = (b.rot && Math.abs(b.rot) >= 1.5) ? ('rotate(' + Number(b.rot).toFixed(2) + 'deg)') : 'none';
         if (b.zone === 'BOTTOM_MISSION') {

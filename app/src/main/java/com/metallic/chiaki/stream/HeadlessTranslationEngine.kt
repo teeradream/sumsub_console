@@ -1054,14 +1054,14 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             val w = (r - l).coerceAtLeast(2)
             val h = (b - t).coerceAtLeast(2)
             val pts = listOf(
-                (l - 3).coerceIn(0, maxX) to (t + h / 4).coerceIn(0, maxY),
-                (l - 3).coerceIn(0, maxX) to (t + (h * 3) / 4).coerceIn(0, maxY),
-                (r + 3).coerceIn(0, maxX) to (t + h / 4).coerceIn(0, maxY),
-                (r + 3).coerceIn(0, maxX) to (t + (h * 3) / 4).coerceIn(0, maxY),
-                (l + w / 4).coerceIn(0, maxX) to (t - 3).coerceIn(0, maxY),
-                (l + (w * 3) / 4).coerceIn(0, maxX) to (t - 3).coerceIn(0, maxY),
-                (l + w / 4).coerceIn(0, maxX) to (b + 3).coerceIn(0, maxY),
-                (l + (w * 3) / 4).coerceIn(0, maxX) to (b + 3).coerceIn(0, maxY)
+                (l - 1).coerceIn(0, maxX) to (t + h / 4).coerceIn(0, maxY),
+                (l - 1).coerceIn(0, maxX) to (t + (h * 3) / 4).coerceIn(0, maxY),
+                (r + 1).coerceIn(0, maxX) to (t + h / 4).coerceIn(0, maxY),
+                (r + 1).coerceIn(0, maxX) to (t + (h * 3) / 4).coerceIn(0, maxY),
+                (l + w / 4).coerceIn(0, maxX) to (t - 1).coerceIn(0, maxY),
+                (l + (w * 3) / 4).coerceIn(0, maxX) to (t - 1).coerceIn(0, maxY),
+                (l + w / 4).coerceIn(0, maxX) to (b + 1).coerceIn(0, maxY),
+                (l + (w * 3) / 4).coerceIn(0, maxX) to (b + 1).coerceIn(0, maxY)
             )
             val rs = IntArray(pts.size)
             val gs = IntArray(pts.size)
@@ -1195,8 +1195,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             return true
         }
 
-        // Block shop / weapon / clothing stats & item rows
-        if (zone != "BOTTOM_MISSION" && words.size <= 5 && SHOP_MENU_SIGNAL_REGEX.containsMatchIn(t)) {
+        // Block shop / weapon / clothing stats & item rows (never block MAP_TOOLTIP descriptions!)
+        if (zone != "BOTTOM_MISSION" && zone != "MAP_TOOLTIP" && words.size <= 5 && SHOP_MENU_SIGNAL_REGEX.containsMatchIn(t)) {
             return true
         }
 
@@ -1252,9 +1252,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val rawPieces = mutableListOf<RawHudPiece>()
                 val subCropBottom = (subCropTop + cropPrefs.getFloat("crop_height", 0.22f)).coerceIn(0.75f, 0.96f)
 
-                // Frame-Level Shop / Wardrobe / Weapon Menu Detector:
-                // When buying outfits, weapons, or customizing gear, skip LEFT/PHONE/MAP_TOOLTIP completely
-                // so giant overlays NEVER cover shop lists or stats!
+                // Frame-Level Map Screen vs Shop / Wardrobe / Weapon Menu Detector:
+                // 1. Identify Pause Map first (has MAP/BRIEF/PROGRESS/RECENTER/ADD MARKER/SET DESTINATION) so map tooltips are NEVER blocked!
+                // 2. Identify Shop/Wardrobe/Gun menus via shop keywords or stacked menu lists (excluding far-right map legend x > 0.78)
+                var mapNavHits = 0
                 var shopKeywordHits = 0
                 var leftMenuListRows = 0
                 var rightMenuListRows = 0
@@ -1265,14 +1266,18 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val bw = (bb.right - bb.left).toFloat() / fw
                     val bh = (bb.bottom - bb.top).toFloat() / fh
                     val txt = block.text.replace("\n", " ").trim()
-                    if (SHOP_MENU_SIGNAL_REGEX.containsMatchIn(txt)) {
+                    if (Regex("\\b(?:map|brief|progress|recenter|add\\s+marker|set\\s+destination|2d\\s+view|3d\\s+view)\\b", RegexOption.IGNORE_CASE).containsMatchIn(txt)) {
+                        mapNavHits++
+                    }
+                    if (!Regex("\\$\\s*\\d").matches(txt) && SHOP_MENU_SIGNAL_REGEX.containsMatchIn(txt)) {
                         shopKeywordHits++
                     }
                     if (t in 0.08f..0.82f && bw in 0.06f..0.38f && bh <= 0.075f) {
-                        if (l < 0.34f) leftMenuListRows++ else if (l > 0.56f) rightMenuListRows++
+                        if (l < 0.34f) leftMenuListRows++ else if (l in 0.56f..0.78f) rightMenuListRows++
                     }
                 }
-                val isShopMenuOpen = shopKeywordHits >= 2 || leftMenuListRows >= 5 || rightMenuListRows >= 5
+                val isMapScreen = mapNavHits >= 2
+                val isShopMenuOpen = !isMapScreen && (shopKeywordHits >= 2 || leftMenuListRows >= 5 || rightMenuListRows >= 5)
 
                 for (block in visionText.textBlocks) {
                     val bb = block.boundingBox ?: continue
@@ -1313,9 +1318,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val zone = when {
                         isAutoHudMissionEnabled && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
                         isShopMenuOpen -> null
-                        isPopupLeftEnabled && l < 0.40f && r <= 0.48f && t >= 0.02f && b <= 0.62f && bh <= 0.24f && isDarkCard -> "LEFT"
-                        isPopupRightEnabled && l >= 0.14f && r <= 0.98f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.40f && bh <= 0.26f -> "PHONE"
-                        (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.16f && r <= 0.94f && t >= 0.14f && b <= 0.82f && isDarkCard && bw in 0.10f..0.40f && bh <= 0.24f -> "MAP_TOOLTIP"
+                        isPopupLeftEnabled && !isMapScreen && l < 0.40f && r <= 0.48f && t >= 0.02f && b <= 0.62f && bh <= 0.24f && isDarkCard -> "LEFT"
+                        isPopupRightEnabled && !isMapScreen && l >= 0.14f && r <= 0.98f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.40f && bh <= 0.26f -> "PHONE"
+                        (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.16f && r <= 0.94f && t >= 0.14f && b <= 0.82f && isDarkCard && bw in 0.08f..0.44f && bh <= 0.28f -> "MAP_TOOLTIP"
                         else -> null
                     } ?: continue
 
@@ -1567,8 +1572,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 // Left tutorial holds for user-configured popupHoldDurationMs (2..15s) after last seen!
                 (now - entry.lastSeenMs) >= popupHoldDurationMs
             } else if (entry.block.zone == "PHONE") {
-                // Held phone: stay rock-solid while swaying; vanish cleanly (~0.85s) once OCR confirms it scrolled/closed
-                entry.missedScans >= 2 || (entry.missedScans >= 1 && (now - entry.lastSeenMs) >= 850L)
+                // Held phone: rock-solid across 1-2 frame OCR drops while swaying; vanish cleanly (~1.35s) once closed/scrolled
+                entry.missedScans >= 3 || (entry.missedScans >= 2 && (now - entry.lastSeenMs) >= 1350L)
             } else {
                 // MAP_TOOLTIP / BOTTOM_MISSION: vanish immediately once absent from OCR!
                 entry.missedScans >= 1 && (now - entry.lastSeenMs) >= 650L

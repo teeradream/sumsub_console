@@ -352,7 +352,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			binding.popupRightCard.isVisible = false
 			binding.purePopupRightCard.isVisible = false
 			binding.noteTranslationCard.isVisible = false
-			binding.inPlaceOverlayLayer.removeAllViews()
+			clearInPlaceOverlayViews()
 			renderSubtitles()
 		} else {
 			tvOverlayServer?.clearOverlayState()
@@ -737,71 +737,118 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	}
 
 	private var lastInPlaceRenderSig = ""
+	private val inPlaceViewMap = HashMap<String, TextView>()
+	private val inPlaceViewSigMap = HashMap<String, String>()
+
+	private fun clearInPlaceOverlayViews() {
+		lastInPlaceRenderSig = ""
+		inPlaceViewMap.clear()
+		inPlaceViewSigMap.clear()
+		if (::binding.isInitialized) {
+			binding.inPlaceOverlayLayer.removeAllViews()
+		}
+	}
 
 	private fun renderInPlaceOverlays(blocks: List<InPlaceOverlayBlock>) {
 		if (!::binding.isInitialized || isDestroyed) return
 		val sig = blocks.joinToString(";") { b ->
-			"${b.id}:${b.thai}:${(b.leftNorm * 40).toInt()}:${(b.topNorm * 40).toInt()}"
+			"${b.id}:${b.thai}:${b.bgColorHex}:${(b.leftNorm * 60).toInt()}:${(b.topNorm * 60).toInt()}"
 		}
 		if (sig == lastInPlaceRenderSig) return
 		lastInPlaceRenderSig = sig
 		val layer = binding.inPlaceOverlayLayer
-		layer.removeAllViews()
-		if (blocks.isEmpty()) return
+		if (blocks.isEmpty()) {
+			if (inPlaceViewMap.isNotEmpty() || layer.childCount > 0) {
+				inPlaceViewMap.clear()
+				inPlaceViewSigMap.clear()
+				layer.removeAllViews()
+			}
+			return
+		}
 
 		val parentW = layer.width.takeIf { it > 0 } ?: binding.aspectRatioLayout.width
 		val parentH = layer.height.takeIf { it > 0 } ?: binding.aspectRatioLayout.height
 		if (parentW <= 0 || parentH <= 0) return
 
-		val subBoldFont = try {
-			androidx.core.content.res.ResourcesCompat.getFont(this, R.font.gta_prompt_semibold)
+		val subRegularFont = try {
+			androidx.core.content.res.ResourcesCompat.getFont(this, R.font.gta_prompt_light)
 		} catch (_: Exception) {
 			null
 		}
 
+		val seenIds = HashSet<String>(blocks.size)
 		for (b in blocks) {
 			if (b.thai.isBlank()) continue
-			// Exact Google-Lens bounding box (+0.5% bleed, strictly locked inside original box)
-			val boxWPx = ((b.widthNorm + 0.006f).coerceIn(0.045f, 0.68f) * parentW).toInt().coerceAtLeast(dpToPx(24))
-			val boxHPx = ((b.heightNorm + 0.006f).coerceIn(0.022f, 0.44f) * parentH).toInt().coerceAtLeast(dpToPx(14))
-			val xPx = ((b.leftNorm - 0.003f).coerceIn(0.003f, 0.99f) * parentW).toInt()
+			seenIds.add(b.id)
+			val itemSig = "${b.thai}|${b.bgColorHex}|${b.textColorHex}|${(b.leftNorm * 60).toInt()}|${(b.topNorm * 60).toInt()}|${(b.angleDeg * 2).toInt()}"
+			val existingTv = inPlaceViewMap[b.id]
+			if (existingTv != null && inPlaceViewSigMap[b.id] == itemSig) {
+				continue
+			}
+			inPlaceViewSigMap[b.id] = itemSig
+
+			// Tighter Google-Lens bounding box (+0.3% tiny bleed, seamlessly integrated)
+			val boxWPx = ((b.widthNorm + 0.004f).coerceIn(0.045f, 0.68f) * parentW).toInt().coerceAtLeast(dpToPx(24))
+			val boxHPx = ((b.heightNorm + 0.004f).coerceIn(0.022f, 0.44f) * parentH).toInt().coerceAtLeast(dpToPx(14))
+			val xPx = ((b.leftNorm - 0.002f).coerceIn(0.003f, 0.99f) * parentW).toInt()
 				.coerceAtMost((parentW - boxWPx - dpToPx(1)).coerceAtLeast(0))
-			val yPx = ((b.topNorm - 0.003f).coerceIn(0.003f, 0.99f) * parentH).toInt()
+			val yPx = ((b.topNorm - 0.002f).coerceIn(0.003f, 0.99f) * parentH).toInt()
 				.coerceAtMost((parentH - boxHPx - dpToPx(1)).coerceAtLeast(0))
 
-			val bgCol = try { Color.parseColor(b.bgColorHex) } catch (_: Exception) { Color.parseColor("#1C2029") }
+			val baseBgCol = try { Color.parseColor(b.bgColorHex) } catch (_: Exception) { Color.parseColor("#1C2029") }
+			val softBgCol = Color.argb(236, Color.red(baseBgCol), Color.green(baseBgCol), Color.blue(baseBgCol))
+			val softEdgeCol = Color.argb(115, Color.red(baseBgCol), Color.green(baseBgCol), Color.blue(baseBgCol))
 			val fgCol = try { Color.parseColor(b.textColorHex) } catch (_: Exception) { Color.WHITE }
-			val bgDrawable = android.graphics.drawable.GradientDrawable().apply {
-				shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-				cornerRadius = dpToPx(3).toFloat()
-				setColor(bgCol)
-			}
 
-			val tv = TextView(this).apply {
-				text = b.thai
-				setTextColor(fgCol)
-				if (subBoldFont != null) setTypeface(subBoldFont, android.graphics.Typeface.BOLD)
-				background = bgDrawable
-				setPadding(dpToPx(3), dpToPx(1), dpToPx(3), dpToPx(1))
-				includeFontPadding = false
-				gravity = if (b.zone == "BOTTOM_MISSION") Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
-				if (kotlin.math.abs(b.angleDeg) >= 1.5f) {
-					rotation = b.angleDeg
-				}
+			val tv = existingTv ?: TextView(this).also { created ->
+				if (subRegularFont != null) created.setTypeface(subRegularFont, android.graphics.Typeface.NORMAL)
+				created.setPadding(dpToPx(3), dpToPx(1), dpToPx(3), dpToPx(1))
+				created.includeFontPadding = false
 				androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-					this,
+					created,
 					7,
-					16,
+					15,
 					1,
 					TypedValue.COMPLEX_UNIT_SP
 				)
+				inPlaceViewMap[b.id] = created
+				layer.addView(created, FrameLayout.LayoutParams(boxWPx, boxHPx).apply {
+					gravity = Gravity.TOP or Gravity.START
+					leftMargin = xPx
+					topMargin = yPx
+				})
 			}
-			val lp = FrameLayout.LayoutParams(boxWPx, boxHPx).apply {
-				gravity = Gravity.TOP or Gravity.START
-				leftMargin = xPx
-				topMargin = yPx
+
+			val bgDrawable = android.graphics.drawable.GradientDrawable().apply {
+				shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+				cornerRadius = dpToPx(4).toFloat()
+				setColor(softBgCol)
+				setStroke(dpToPx(1), softEdgeCol)
 			}
-			layer.addView(tv, lp)
+			if (tv.text.toString() != b.thai) {
+				tv.text = b.thai
+			}
+			tv.setTextColor(fgCol)
+			tv.background = bgDrawable
+			tv.gravity = if (b.zone == "BOTTOM_MISSION") Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
+			tv.rotation = if (kotlin.math.abs(b.angleDeg) >= 1.5f) b.angleDeg else 0f
+
+			val lp = (tv.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(boxWPx, boxHPx)
+			if (lp.width != boxWPx || lp.height != boxHPx || lp.leftMargin != xPx || lp.topMargin != yPx) {
+				lp.gravity = Gravity.TOP or Gravity.START
+				lp.width = boxWPx
+				lp.height = boxHPx
+				lp.leftMargin = xPx
+				lp.topMargin = yPx
+				tv.layoutParams = lp
+			}
+		}
+
+		// Remove only views whose blocks genuinely vanished
+		val toRemove = inPlaceViewMap.keys.filter { it !in seenIds }
+		for (oldId in toRemove) {
+			inPlaceViewMap.remove(oldId)?.let { layer.removeView(it) }
+			inPlaceViewSigMap.remove(oldId)
 		}
 	}
 
@@ -923,7 +970,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			binding.btnTextOnlyFloat.setColorFilter(Color.parseColor("#FFFFFF"))
 		}
 		if (isTextOnlyMode) {
-			binding.inPlaceOverlayLayer.removeAllViews()
+			clearInPlaceOverlayViews()
 		}
 		syncPopupCardVisibility()
 	}
@@ -3260,12 +3307,12 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			hidePopupCard(PopupSide.RIGHT)
 			lastPopupLeftEnglish = ""
 			lastPopupRightEnglish = ""
-			binding.inPlaceOverlayLayer.removeAllViews()
+			clearInPlaceOverlayViews()
 		} else if (popupDisplayMode == "IN_PLACE") {
 			hidePopupCard(PopupSide.LEFT)
 			hidePopupCard(PopupSide.RIGHT)
 		} else {
-			binding.inPlaceOverlayLayer.removeAllViews()
+			clearInPlaceOverlayViews()
 		}
 		syncPopupCardVisibility()
 		updateQuickDrawerUI()
