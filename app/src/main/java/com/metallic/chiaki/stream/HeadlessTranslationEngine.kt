@@ -884,13 +884,22 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                                 forceHudRescan = true
                             }
                         }
+                        "PHONE" -> {
+                            // Held phone sways slightly with character's hand!
+                            // NEVER delete directly on pixel-diff (prevents flicker!); only trigger immediate OCR check
+                            if (fp != null && boxDiff >= 9.0f) {
+                                forceHudRescan = true
+                            } else if (fp != null) {
+                                entry.lastSeenMs = now
+                                entry.missedScans = 0
+                            }
+                        }
                         else -> {
-                            // PHONE / MAP_TOOLTIP: solid card background -> instant vanish when scrolled/closed!
-                            if (fp != null && boxDiff >= 12.5f) {
+                            // MAP_TOOLTIP: stationary 2D pause-map card -> instant vanish when cursor moves away!
+                            if (fp != null && boxDiff >= 14.0f) {
                                 vanishedIds.add(blk.id)
                                 forceHudRescan = true
-                            } else if (fp != null && boxDiff >= 8.0f) {
-                                // Subtle shift (e.g. scrolling to another gray bubble): stop refreshing & trigger immediate OCR
+                            } else if (fp != null && boxDiff >= 8.5f) {
                                 forceHudRescan = true
                             } else if (fp != null) {
                                 // Pixels inside this exact box are still identical -> keep rock-solid (0% flicker!)
@@ -1132,9 +1141,14 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         return tiltedCount * 2 <= lines.size
     }
 
+    private val SHOP_MENU_SIGNAL_REGEX = Regex(
+        "\\b(?:ammu-?nation|weapons?|pistols?|shotguns?|smgs?|rifles?|snipers?|heavy|melee|thrown|ammunition|ammo|body\\s+armor|parachute|attachments?|muzzles?|suppressor|silencer|scope|magazine|clip\\s+size|fire\\s+rate|accuracy|damage|range|outfits?|wardrobe|clothing|tops|jackets?|shirts?|hoodies?|pants|jeans|shorts|skirts?|dresses?|shoes?|sneakers?|boots?|hats?|caps?|glasses|sunglasses|watches|chains|earrings|bracelets|masks?|accessories|swimwear|hairstyles?|tattoos?|ponsonbys|suburban|binco|owned|equipped|in\\s+stock|out\\s+of\\s+stock)\\b|\\$\\s*\\d",
+        RegexOption.IGNORE_CASE
+    )
+
     /**
-     * Strictly blocks game buttons, map legend prompts, top nav tabs, money/distance counters,
-     * and phone status bar chrome so ONLY real readable messages/tutorials/map descriptions are translated.
+     * Strictly blocks game buttons, control hints, shop/weapon/clothing menu items, map legend prompts,
+     * top nav tabs, money/distance counters, and phone status bar chrome.
      */
     private fun isButtonOrUiChromeText(text: String, zone: String): Boolean {
         val t = text.trim()
@@ -1143,36 +1157,56 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
         // Pure numbers, prices, distances, clocks, placeholders (e.g. "$66,427", "$5,300 - $7,900", "0.90 mi", "????", "15:11")
         if (Regex("^[\\$€£¥\\d,.:\\-\\s?/%+]+(?:mi|km|m|ft|am|pm|mph|kmh)?$", RegexOption.IGNORE_CASE).matches(t)) return true
-        if (Regex("^(?:5g|4g|lte|wifi|mon|tue|wed|thu|fri|sat|sun|l1|l2|l3|r1|r2|r3|x|o)$", RegexOption.IGNORE_CASE).matches(t)) return true
+        if (Regex("^(?:5g|4g|lte|wifi|mon|tue|wed|thu|fri|sat|sun|l1|l2|l3|r1|r2|r3|ls|rs|x|o|a|b|y)$", RegexOption.IGNORE_CASE).matches(t)) return true
 
-        // Exact UI button / map legend / nav tab labels (NEVER translate buttons!)
+        // Exact UI button / shop / map legend / nav tab / phone chrome labels (NEVER translate buttons or menus!)
         val blockedExact = setOf(
-            "map", "brief", "progress", "jason & lucia", "recenter", "2d view", "3d view",
+            "map", "brief", "briefs", "progress", "jason & lucia", "recenter", "2d view", "3d view",
             "add marker", "set destination", "remove marker", "exit", "back", "select", "close",
             "zoom", "zoom in", "zoom out", "legend", "filter", "options", "settings", "pause",
             "suggested", "messages", "contacts", "camera", "gallery", "browser", "security",
-            "take value", "key valuables", "high", "medium", "low", "invite jason", "invite lucia"
+            "take value", "key valuables", "high", "medium", "low", "invite jason", "invite lucia",
+            "equip", "unequip", "buy", "purchase", "sell", "owned", "equipped", "in stock", "out of stock",
+            "locked", "unlocked", "preview", "rotate", "customize", "upgrade", "modify", "repair",
+            "refill", "fill all", "ammo", "call", "text", "reply", "answer", "decline", "hang up",
+            "mute", "speaker", "delete", "clear", "confirm", "cancel", "continue", "next", "previous",
+            "retry", "skip", "save", "load", "play", "start", "swap", "drop", "throw", "reload",
+            "aim", "shoot", "cover", "sprint", "crouch", "jump", "climb", "enter", "exit vehicle",
+            "phone", "internet", "jobs", "quick join", "snapmatic", "checklist", "stats", "store", "online",
+            "damage", "fire rate", "accuracy", "range", "capacity", "clip size", "outfits", "wardrobe"
         )
         val normKey = lower.replace(Regex("[^a-z0-9 &]"), " ").replace(Regex("\\s+"), " ").trim()
         if (normKey in blockedExact) return true
 
-        // Button prompt prefixes outside LEFT tutorial boxes (e.g., "△ INVITE JASON", "(X) SELECT", "L1 MAP")
-        if (zone != "LEFT") {
-            if (Regex("^(?:[△□○✕▲●■]|\\(?[lLrR][123]\\)?|invite\\s+|press\\s+|hold\\s+|tap\\s+|set\\s+destination|add\\s+marker)", RegexOption.IGNORE_CASE).containsMatchIn(t)) {
-                return true
-            }
-        }
-
         val letterCount = t.count { it.isLetter() }
         if (letterCount < 4) return true
         val words = t.split(Regex("\\s+")).filter { w -> w.any { it.isLetter() } }
+
+        // Block short button/control prompts (<= 4 words) across ALL zones (only keep real 5+ word tutorials in LEFT)
+        val hasButtonPrefix = Regex(
+            "^(?:[△□○✕▲●■]|\\(?[lLrR][123]\\)?|\\(?[xXoOaAbByY]\\)?|d-?pad\\b|l[sS]\\b|r[sS]\\b|invite\\s+|press\\s+|hold\\s+|tap\\s+|use\\s+|rotate\\s+|zoom\\s+|scroll\\s+|swap\\s+|equip\\s+|buy\\s+|set\\s+destination|add\\s+marker)",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(t)
+        if (hasButtonPrefix && (zone != "LEFT" || words.size <= 4)) {
+            return true
+        }
+        // Any short control hint containing L1/L2/R1/R2/TOUCHPAD/OPTION without sentence length
+        if (words.size <= 4 && Regex("\\b(?:l1|l2|l3|r1|r2|r3|touchpad|d-?pad|analog|joystick)\\b", RegexOption.IGNORE_CASE).containsMatchIn(t)) {
+            return true
+        }
+
+        // Block shop / weapon / clothing stats & item rows
+        if (zone != "BOTTOM_MISSION" && words.size <= 5 && SHOP_MENU_SIGNAL_REGEX.containsMatchIn(t)) {
+            return true
+        }
+
         val upperRatio = t.count { it.isUpperCase() }.toFloat() / letterCount.coerceAtLeast(1)
 
         // Short ALL-CAPS labels (1..3 words like "BROOKS BOATWORKS", "TAKE VALUE", "2D VIEW", "ADD MARKER") -> skip!
         // Keep longer ALL-CAPS mission titles (4+ words like "JOIN BILLY ON A JOB") inside MAP_TOOLTIP!
-        if (upperRatio >= 0.85f) {
+        if (upperRatio >= 0.80f) {
             if (zone == "MAP_TOOLTIP" && words.size >= 4) return false
-            if (words.size <= 3) return true
+            if (words.size <= 4) return true
         }
         return false
     }
@@ -1218,6 +1252,28 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val rawPieces = mutableListOf<RawHudPiece>()
                 val subCropBottom = (subCropTop + cropPrefs.getFloat("crop_height", 0.22f)).coerceIn(0.75f, 0.96f)
 
+                // Frame-Level Shop / Wardrobe / Weapon Menu Detector:
+                // When buying outfits, weapons, or customizing gear, skip LEFT/PHONE/MAP_TOOLTIP completely
+                // so giant overlays NEVER cover shop lists or stats!
+                var shopKeywordHits = 0
+                var leftMenuListRows = 0
+                var rightMenuListRows = 0
+                for (block in visionText.textBlocks) {
+                    val bb = block.boundingBox ?: continue
+                    val l = bb.left.toFloat() / fw
+                    val t = bb.top.toFloat() / fh
+                    val bw = (bb.right - bb.left).toFloat() / fw
+                    val bh = (bb.bottom - bb.top).toFloat() / fh
+                    val txt = block.text.replace("\n", " ").trim()
+                    if (SHOP_MENU_SIGNAL_REGEX.containsMatchIn(txt)) {
+                        shopKeywordHits++
+                    }
+                    if (t in 0.08f..0.82f && bw in 0.06f..0.38f && bh <= 0.075f) {
+                        if (l < 0.34f) leftMenuListRows++ else if (l > 0.56f) rightMenuListRows++
+                    }
+                }
+                val isShopMenuOpen = shopKeywordHits >= 2 || leftMenuListRows >= 5 || rightMenuListRows >= 5
+
                 for (block in visionText.textBlocks) {
                     val bb = block.boundingBox ?: continue
                     val l = bb.left.toFloat() / fw
@@ -1232,10 +1288,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     if (b >= 0.995f || t <= 0.005f) continue
                     // Skip top pause/map nav bar ("L1 JASON & LUCIA MAP BRIEF PROGRESS R1")
                     if (t < 0.095f && l > 0.04f && b < 0.14f && bw < 0.25f) continue
-                    // Skip right-bottom map button legend column (x > 0.84, y > 0.58)
-                    if (l > 0.84f && t > 0.58f && bw < 0.16f && block.lines.size <= 2) continue
+                    // Skip right-bottom map/shop button legend column (x > 0.80, y > 0.58)
+                    if (l > 0.80f && t > 0.58f && bw < 0.20f && block.lines.size <= 2) continue
 
-                    // Reject overly narrow vertical strips (3D poles/signs)
+                    // Reject overly narrow vertical strips (3D poles/signs) or giant blocks that swallow menus
                     if (block.lines.size == 1 && bh > bw * 1.25f) continue
 
                     val isInsideMainSubRect = cy in (subCropTop - 0.02f)..(subCropBottom - 0.03f) &&
@@ -1256,9 +1312,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
                     val zone = when {
                         isAutoHudMissionEnabled && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
-                        isPopupLeftEnabled && l < 0.40f && r <= 0.50f && t >= 0.02f && b <= 0.62f && isDarkCard -> "LEFT"
-                        isPopupRightEnabled && l >= 0.14f && r <= 0.98f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.42f -> "PHONE"
-                        (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.16f && r <= 0.94f && t >= 0.14f && b <= 0.82f && isDarkCard && bw >= 0.10f -> "MAP_TOOLTIP"
+                        isShopMenuOpen -> null
+                        isPopupLeftEnabled && l < 0.40f && r <= 0.48f && t >= 0.02f && b <= 0.62f && bh <= 0.24f && isDarkCard -> "LEFT"
+                        isPopupRightEnabled && l >= 0.14f && r <= 0.98f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.40f && bh <= 0.26f -> "PHONE"
+                        (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.16f && r <= 0.94f && t >= 0.14f && b <= 0.82f && isDarkCard && bw in 0.10f..0.40f && bh <= 0.24f -> "MAP_TOOLTIP"
                         else -> null
                     } ?: continue
 
@@ -1378,19 +1435,22 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
         val matchedActiveIndices = mutableSetOf<Int>()
         val nextPending = mutableListOf<AutoHudCandidate>()
+        var phonePositionUpdated = false
 
         for (cand in detected) {
             val candCx = cand.leftNorm + cand.widthNorm * 0.5f
             val candCy = cand.topNorm + cand.heightNorm * 0.5f
 
-            // 1. Relaxed spatial + text match against already-visible active overlays so OCR 1-char jitter
-            // NEVER triggers re-translation or blinking!
+            // 1. Relaxed spatial + text match against already-visible active overlays so OCR jitter & held-phone hand sway
+            // NEVER trigger re-translation or blinking!
             val activeIdx = activeInPlaceEntries.indexOfFirst { entry ->
                 val blk = entry.block
                 val blkCx = blk.leftNorm + blk.widthNorm * 0.5f
                 val blkCy = blk.topNorm + blk.heightNorm * 0.5f
-                val samePos = kotlin.math.abs(blkCx - candCx) <= 0.065f &&
-                    kotlin.math.abs(blkCy - candCy) <= 0.055f
+                val posTolX = if (blk.zone == "PHONE") 0.14f else 0.065f
+                val posTolY = if (blk.zone == "PHONE") 0.12f else 0.055f
+                val samePos = kotlin.math.abs(blkCx - candCx) <= posTolX &&
+                    kotlin.math.abs(blkCy - candCy) <= posTolY
                 val sameText = isSimilarText(blk.english, cand.text) ||
                     isNearlyIdenticalPopupText(blk.english, cand.text)
                 val wordOverlap = hasPartialEnglishWordOverlap(blk.english, cand.text)
@@ -1401,20 +1461,39 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             }
             if (activeIdx >= 0) {
                 matchedActiveIndices.add(activeIdx)
-                activeInPlaceEntries[activeIdx].lastSeenMs = now
-                activeInPlaceEntries[activeIdx].missedScans = 0
+                val activeEntry = activeInPlaceEntries[activeIdx]
+                activeEntry.lastSeenMs = now
+                activeEntry.missedScans = 0
+                // Smoothly follow held-phone hand sway WITHOUT changing block ID or re-translating!
+                if (cand.zone == "PHONE") {
+                    val oldBlk = activeEntry.block
+                    val moved = kotlin.math.abs(oldBlk.leftNorm - cand.leftNorm) >= 0.008f ||
+                        kotlin.math.abs(oldBlk.topNorm - cand.topNorm) >= 0.008f ||
+                        kotlin.math.abs(oldBlk.angleDeg - cand.angleDeg) >= 2.0f
+                    activeEntry.boxFingerprint = cand.boxFingerprint
+                    if (moved) {
+                        activeEntry.block = oldBlk.copy(
+                            leftNorm = cand.leftNorm,
+                            topNorm = cand.topNorm,
+                            widthNorm = cand.widthNorm,
+                            heightNorm = cand.heightNorm,
+                            angleDeg = cand.angleDeg
+                        )
+                        phonePositionUpdated = true
+                    }
+                }
                 continue
             }
 
-            // 2. Anti-3D Sign 2-Frame Stability Check:
-            // Must remain at the exact same screen coordinates (±3.5%) across 2 consecutive scans!
+            // 2. Anti-3D Sign 2-Frame Stability Check (wider ±7.5% tolerance for swaying handheld phone):
             val prevPending = pendingAutoHudCandidates.firstOrNull { prev ->
                 val pCx = prev.leftNorm + prev.widthNorm * 0.5f
                 val pCy = prev.topNorm + prev.heightNorm * 0.5f
+                val tol = if (cand.zone == "PHONE") 0.075f else 0.035f
                 prev.zone == cand.zone &&
-                    kotlin.math.abs(pCx - candCx) <= 0.035f &&
-                    kotlin.math.abs(pCy - candCy) <= 0.035f &&
-                    kotlin.math.abs(prev.widthNorm - cand.widthNorm) <= 0.065f &&
+                    kotlin.math.abs(pCx - candCx) <= tol &&
+                    kotlin.math.abs(pCy - candCy) <= tol &&
+                    kotlin.math.abs(prev.widthNorm - cand.widthNorm) <= 0.075f &&
                     (isSimilarText(prev.text, cand.text) || isNearlyIdenticalPopupText(prev.text, cand.text))
             }
 
@@ -1457,8 +1536,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         pendingAutoHudCandidates.clear()
         pendingAutoHudCandidates.addAll(nextPending)
 
-        // Remove overlays ONLY after 2+ consecutive missed OCR scans (rock-solid reading, zero flicker!)
-        pruneExpiredInPlaceOverlays(now)
+        // Remove overlays when gone; if only phone position smoothly updated, sync TV once
+        val pruned = pruneExpiredInPlaceOverlays(now)
+        if (!pruned && phonePositionUpdated) {
+            publishStateAndSyncTv()
+        }
     }
 
     /**
@@ -1484,9 +1566,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             if (entry.block.zone == "LEFT") {
                 // Left tutorial holds for user-configured popupHoldDurationMs (2..15s) after last seen!
                 (now - entry.lastSeenMs) >= popupHoldDurationMs
+            } else if (entry.block.zone == "PHONE") {
+                // Held phone: stay rock-solid while swaying; vanish cleanly (~0.85s) once OCR confirms it scrolled/closed
+                entry.missedScans >= 2 || (entry.missedScans >= 1 && (now - entry.lastSeenMs) >= 850L)
             } else {
-                // Non-LEFT overlays (Phone / Map Tooltip / Bottom Mission): vanish immediately once absent from OCR!
-                // (Still protected against false blinks when screen pixels in the box are unchanged!)
+                // MAP_TOOLTIP / BOTTOM_MISSION: vanish immediately once absent from OCR!
                 entry.missedScans >= 1 && (now - entry.lastSeenMs) >= 650L
             }
         }

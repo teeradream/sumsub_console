@@ -578,6 +578,7 @@ private const val TV_OVERLAY_HTML = """<!DOCTYPE html>
     border: none;
     box-sizing: border-box;
     transform-origin: center center;
+    transition: left 0.14s linear, top 0.14s linear, transform 0.14s linear;
     display: flex;
     align-items: center;
   }
