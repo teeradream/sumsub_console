@@ -47,7 +47,7 @@ class TranslationCacheDb(private val appContext: Context) : SQLiteOpenHelper(
 		const val ALL_GAMES_ID = "ALL"
 		private const val ASSET_PRELOAD_FILE = "preload_gta6_cache.tsv"
 		private const val PRELOAD_PREFS = "ps_translator_cache_meta"
-		private const val PREF_PRELOAD_COUNT = "seeded_asset_line_count_v9"
+		private const val PREF_PRELOAD_COUNT = "seeded_asset_line_count_v10"
 		private const val PREF_ACTIVE_GAME_ID = "active_subtitle_game_id"
 		private const val MAX_ROWS = 150000
 		private const val MAX_SKELETON_BUCKET = 260
@@ -170,6 +170,23 @@ class TranslationCacheDb(private val appContext: Context) : SQLiteOpenHelper(
 			"noose" to "หน่วย NOOSE",
 			"coastguard" to "หน่วยยามฝั่ง",
 			"hostage-taker" to "คนจับตัวประกัน",
+			"andy" to "แอนดี",
+			"lori" to "ลอรี",
+			"kyle" to "ไคล์",
+			"joey" to "โจอี",
+			"doug" to "ดั๊ก",
+			"ian" to "เอียน",
+			"ricky" to "ริกกี",
+			"billy" to "บิลลี",
+			"moses" to "โมเสส",
+			"vicky" to "วิกกี",
+			"dunk" to "ดังก์",
+			"emelda" to "เอเมลดา",
+			"erjon" to "เออร์ยอน",
+			"marti" to "มาร์ติ",
+			"nayib" to "นายิบ",
+			"in spanish" to "(ภาษาสเปน)",
+			"in italian" to "(ภาษาอิตาลี)",
 			"guardia brother" to "พี่น้องกัวร์เดีย",
 			"guardia" to "กัวร์เดีย",
 			"passenger" to "ผู้โดยสาร",
