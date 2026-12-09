@@ -103,8 +103,8 @@ object CustomZoneStore {
                 val obj = arr.optJSONObject(i) ?: continue
                 val left = obj.optDouble("l", 0.05).toFloat().coerceIn(0f, 0.90f)
                 val top = obj.optDouble("t", 0.05).toFloat().coerceIn(0f, 0.90f)
-                val width = obj.optDouble("w", 0.30).toFloat().coerceIn(0.08f, 1f - left)
-                val height = obj.optDouble("h", 0.25).toFloat().coerceIn(0.06f, 1f - top)
+                val width = obj.optDouble("w", 0.30).toFloat().coerceIn(0.08f, (1f - left).coerceAtLeast(0.08f))
+                val height = obj.optDouble("h", 0.25).toFloat().coerceIn(0.06f, (1f - top).coerceAtLeast(0.06f))
                 val id = obj.optString("id", "z${i + 1}").ifBlank { "z${i + 1}" }
                 val label = obj.optString("label", "กรอบ ${i + 1}").ifBlank { "กรอบ ${i + 1}" }
                 val enabled = obj.optBoolean("enabled", true)
@@ -120,8 +120,8 @@ object CustomZoneStore {
         val capped = zones.take(MAX_ZONES).mapIndexed { idx, z ->
             val l = z.leftNorm.coerceIn(0f, 0.90f)
             val t = z.topNorm.coerceIn(0f, 0.90f)
-            val w = z.widthNorm.coerceIn(0.08f, 1f - l)
-            val h = z.heightNorm.coerceIn(0.06f, 1f - t)
+            val w = z.widthNorm.coerceIn(0.08f, (1f - l).coerceAtLeast(0.08f))
+            val h = z.heightNorm.coerceIn(0.06f, (1f - t).coerceAtLeast(0.06f))
             z.copy(
                 label = "กรอบ ${idx + 1}",
                 leftNorm = l,

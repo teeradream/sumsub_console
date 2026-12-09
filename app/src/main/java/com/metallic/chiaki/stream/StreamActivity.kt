@@ -715,7 +715,16 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	private var showSpeakerNameInSub = true
 	private val editingCustomZones = mutableListOf<CustomInPlaceZone>()
-	private var selectedCustomZoneIndex = 0
+	private var selectedCustomZoneId: String? = null
+
+	private data class CustomZoneBoxHolder(
+		val zoneId: String,
+		val frame: FrameLayout,
+		val tagView: TextView,
+		val resizeHandle: ImageView,
+		val accentColor: Int
+	)
+	private val customZoneBoxHolders = mutableListOf<CustomZoneBoxHolder>()
 
 	private fun observeBackgroundServiceState() {
 		ocrScope.launch {
@@ -2345,24 +2354,26 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				return@setOnClickListener
 			}
 			editingCustomZones.add(next)
-			selectedCustomZoneIndex = editingCustomZones.lastIndex
-			renderCustomZoneEditorBoxes()
+			selectedCustomZoneId = next.id
+			binding.customZoneCanvas.post { renderCustomZoneEditorBoxes() }
 		}
 		binding.btnDeleteCustomZone.setOnClickListener {
 			if (editingCustomZones.size <= 1) {
 				Toast.makeText(this, "ต้องมีอย่างน้อย 1 กรอบ (หากไม่ใช้ให้ปิดสวิตช์โหมดแปลทับ)", Toast.LENGTH_SHORT).show()
 				return@setOnClickListener
 			}
-			val idx = selectedCustomZoneIndex.coerceIn(0, editingCustomZones.lastIndex)
+			val idx = editingCustomZones.indexOfFirst { it.id == selectedCustomZoneId }
+				.takeIf { it >= 0 } ?: editingCustomZones.lastIndex
 			editingCustomZones.removeAt(idx)
-			selectedCustomZoneIndex = (idx - 1).coerceAtLeast(0)
-			renderCustomZoneEditorBoxes()
+			val nextIdx = (idx - 1).coerceIn(0, editingCustomZones.lastIndex)
+			selectedCustomZoneId = editingCustomZones[nextIdx].id
+			binding.customZoneCanvas.post { renderCustomZoneEditorBoxes() }
 		}
 		binding.btnResetCustomZones.setOnClickListener {
 			editingCustomZones.clear()
 			editingCustomZones.addAll(CustomZoneStore.defaultZones(null))
-			selectedCustomZoneIndex = 0
-			renderCustomZoneEditorBoxes()
+			selectedCustomZoneId = editingCustomZones.firstOrNull()?.id
+			binding.customZoneCanvas.post { renderCustomZoneEditorBoxes() }
 			Toast.makeText(this, "รีเซ็ตเป็น 2 กรอบเริ่มต้นแล้ว", Toast.LENGTH_SHORT).show()
 		}
 		binding.btnSaveCustomZones.setOnClickListener {
@@ -2371,203 +2382,275 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	}
 
 	private fun openCustomZoneEditor() {
-		editingCustomZones.clear()
-		editingCustomZones.addAll(CustomZoneStore.loadZones(cropPrefs))
-		if (editingCustomZones.isEmpty()) {
-			editingCustomZones.addAll(CustomZoneStore.defaultZones(cropPrefs))
-		}
-		selectedCustomZoneIndex = selectedCustomZoneIndex.coerceIn(0, editingCustomZones.lastIndex)
-		binding.customZoneEditorOverlay.isVisible = true
-		binding.customZoneCanvas.post {
-			renderCustomZoneEditorBoxes()
+		try {
+			editingCustomZones.clear()
+			editingCustomZones.addAll(CustomZoneStore.loadZones(cropPrefs))
+			if (editingCustomZones.isEmpty()) {
+				editingCustomZones.addAll(CustomZoneStore.defaultZones(cropPrefs))
+			}
+			if (selectedCustomZoneId == null || editingCustomZones.none { it.id == selectedCustomZoneId }) {
+				selectedCustomZoneId = editingCustomZones.firstOrNull()?.id
+			}
+			binding.customZoneEditorOverlay.isVisible = true
+			binding.customZoneCanvas.post {
+				renderCustomZoneEditorBoxes()
+			}
+		} catch (e: Exception) {
+			android.util.Log.e("SUMSUBZoneEditor", "openCustomZoneEditor error: ${e.message}", e)
 		}
 	}
 
-	@SuppressLint("ClickableViewAccessibility")
-	private fun renderCustomZoneEditorBoxes() {
+	private fun updateCustomZoneSelectionVisuals() {
 		if (!::binding.isInitialized) return
-		val canvas = binding.customZoneCanvas
-		val canvasW = canvas.width
-		val canvasH = canvas.height
-		val topBarH = binding.customZoneTopBar.height.coerceAtLeast(dpToPx(52))
 		val count = editingCustomZones.size
-
 		binding.tvCustomZoneEditorCount.text = "ใช้ไป $count / ${CustomZoneStore.MAX_ZONES} กรอบ"
 		binding.btnAddCustomZone.isEnabled = count < CustomZoneStore.MAX_ZONES
 		binding.btnAddCustomZone.alpha = if (count < CustomZoneStore.MAX_ZONES) 1.0f else 0.45f
 		binding.btnDeleteCustomZone.isEnabled = count > 1
 		binding.btnDeleteCustomZone.alpha = if (count > 1) 1.0f else 0.45f
 
-		if (canvasW <= 0 || canvasH <= 0) return
-		canvas.removeAllViews()
-
-		editingCustomZones.forEachIndexed { idx, zone ->
-			val isSelected = idx == selectedCustomZoneIndex
-			val accentHex = CustomZoneStore.ZONE_ACCENT_COLORS[idx % CustomZoneStore.ZONE_ACCENT_COLORS.size]
-			val accentColor = Color.parseColor(accentHex)
-
-			val boxW = (canvasW * zone.widthNorm).toInt().coerceIn(dpToPx(84), canvasW.coerceAtLeast(dpToPx(84)))
-			val boxH = (canvasH * zone.heightNorm).toInt().coerceIn(dpToPx(44), (canvasH - topBarH).coerceAtLeast(dpToPx(44)))
-			val boxX = (canvasW * zone.leftNorm).coerceIn(0f, (canvasW - boxW).toFloat().coerceAtLeast(0f))
-			val boxY = (canvasH * zone.topNorm).coerceIn(topBarH.toFloat(), (canvasH - boxH).toFloat().coerceAtLeast(topBarH.toFloat()))
-
-			val frame = FrameLayout(this).apply {
-				val bg = android.graphics.drawable.GradientDrawable().apply {
-					shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-					cornerRadius = dpToPx(10).toFloat()
-					setColor(
-						Color.argb(
-							if (isSelected) 62 else 34,
-							Color.red(accentColor),
-							Color.green(accentColor),
-							Color.blue(accentColor)
-						)
+		customZoneBoxHolders.forEachIndexed { idx, holder ->
+			val isSelected = holder.zoneId == selectedCustomZoneId
+			val accentColor = holder.accentColor
+			holder.frame.background = android.graphics.drawable.GradientDrawable().apply {
+				shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+				cornerRadius = dpToPx(10).toFloat()
+				setColor(
+					Color.argb(
+						if (isSelected) 66 else 32,
+						Color.red(accentColor),
+						Color.green(accentColor),
+						Color.blue(accentColor)
 					)
-					setStroke(dpToPx(if (isSelected) 3 else 2), accentColor)
-				}
-				background = bg
-				isClickable = true
-				isFocusable = true
+				)
+				setStroke(dpToPx(if (isSelected) 3 else 2), accentColor)
 			}
+			// Lift selected box visually via elevation WITHOUT calling bringToFront() mid-touch!
+			holder.frame.elevation = dpToPx(if (isSelected) 8 else 2).toFloat()
+			holder.tagView.text = if (isSelected) "กรอบ ${idx + 1} (เลือกอยู่)" else "กรอบ ${idx + 1}"
+		}
+	}
 
-			val tagView = TextView(this).apply {
-				text = if (isSelected) "กรอบ ${idx + 1} (เลือกอยู่)" else "กรอบ ${idx + 1}"
-				setTextColor(Color.parseColor("#0B1020"))
-				setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-				setTypeface(null, android.graphics.Typeface.BOLD)
-				setPadding(dpToPx(8), dpToPx(3), dpToPx(8), dpToPx(3))
-				background = android.graphics.drawable.GradientDrawable().apply {
-					cornerRadius = dpToPx(8).toFloat()
-					setColor(accentColor)
+	@SuppressLint("ClickableViewAccessibility")
+	private fun renderCustomZoneEditorBoxes() {
+		if (!::binding.isInitialized || isDestroyed || isFinishing) return
+		try {
+			val canvas = binding.customZoneCanvas
+			val canvasW = canvas.width
+			val canvasH = canvas.height
+			val topBarH = binding.customZoneTopBar.height.coerceAtLeast(dpToPx(52))
+			val count = editingCustomZones.size
+
+			binding.tvCustomZoneEditorCount.text = "ใช้ไป $count / ${CustomZoneStore.MAX_ZONES} กรอบ"
+			binding.btnAddCustomZone.isEnabled = count < CustomZoneStore.MAX_ZONES
+			binding.btnAddCustomZone.alpha = if (count < CustomZoneStore.MAX_ZONES) 1.0f else 0.45f
+			binding.btnDeleteCustomZone.isEnabled = count > 1
+			binding.btnDeleteCustomZone.alpha = if (count > 1) 1.0f else 0.45f
+
+			if (canvasW <= dpToPx(90) || canvasH <= topBarH + dpToPx(50)) return
+
+			customZoneBoxHolders.clear()
+			canvas.removeAllViews()
+
+			val minBoxW = dpToPx(84)
+			val minBoxH = dpToPx(44)
+
+			editingCustomZones.forEachIndexed { idx, zone ->
+				val zoneId = zone.id
+				val isSelected = zoneId == selectedCustomZoneId
+				val accentHex = CustomZoneStore.ZONE_ACCENT_COLORS[idx % CustomZoneStore.ZONE_ACCENT_COLORS.size]
+				val accentColor = Color.parseColor(accentHex)
+
+				val maxAllowedW = canvasW.coerceAtLeast(minBoxW)
+				val maxAllowedH = (canvasH - topBarH).coerceAtLeast(minBoxH)
+				val boxW = (canvasW * zone.widthNorm).toInt().coerceIn(minBoxW, maxAllowedW)
+				val boxH = (canvasH * zone.heightNorm).toInt().coerceIn(minBoxH, maxAllowedH)
+				val maxBoxX = (canvasW - boxW).toFloat().coerceAtLeast(0f)
+				val maxBoxY = (canvasH - boxH).toFloat().coerceAtLeast(topBarH.toFloat())
+				val boxX = (canvasW * zone.leftNorm).coerceIn(0f, maxBoxX)
+				val boxY = (canvasH * zone.topNorm).coerceIn(topBarH.toFloat(), maxBoxY)
+
+				val frame = FrameLayout(this).apply {
+					isClickable = true
+					isFocusable = true
 				}
-			}
-			frame.addView(
-				tagView,
-				FrameLayout.LayoutParams(
-					FrameLayout.LayoutParams.WRAP_CONTENT,
-					FrameLayout.LayoutParams.WRAP_CONTENT,
-					android.view.Gravity.TOP or android.view.Gravity.START
-				).apply {
-					leftMargin = dpToPx(6)
-					topMargin = dpToPx(6)
+
+				val tagView = TextView(this).apply {
+					text = if (isSelected) "กรอบ ${idx + 1} (เลือกอยู่)" else "กรอบ ${idx + 1}"
+					setTextColor(Color.parseColor("#0B1020"))
+					setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+					setTypeface(null, android.graphics.Typeface.BOLD)
+					setPadding(dpToPx(8), dpToPx(3), dpToPx(8), dpToPx(3))
+					background = android.graphics.drawable.GradientDrawable().apply {
+						cornerRadius = dpToPx(8).toFloat()
+						setColor(accentColor)
+					}
 				}
-			)
+				frame.addView(
+					tagView,
+					FrameLayout.LayoutParams(
+						FrameLayout.LayoutParams.WRAP_CONTENT,
+						FrameLayout.LayoutParams.WRAP_CONTENT,
+						android.view.Gravity.TOP or android.view.Gravity.START
+					).apply {
+						leftMargin = dpToPx(6)
+						topMargin = dpToPx(6)
+					}
+				)
 
-			val resizeHandle = ImageView(this).apply {
-				setImageResource(R.drawable.ic_resize_handle)
-				setColorFilter(accentColor)
-				setPadding(dpToPx(6), dpToPx(6), dpToPx(6), dpToPx(6))
-				isClickable = true
-				isFocusable = true
-			}
-			frame.addView(
-				resizeHandle,
-				FrameLayout.LayoutParams(dpToPx(38), dpToPx(38), android.view.Gravity.BOTTOM or android.view.Gravity.END)
-			)
+				val resizeHandle = ImageView(this).apply {
+					setImageResource(R.drawable.ic_resize_handle)
+					setColorFilter(accentColor)
+					setPadding(dpToPx(6), dpToPx(6), dpToPx(6), dpToPx(6))
+					isClickable = true
+					isFocusable = true
+				}
+				frame.addView(
+					resizeHandle,
+					FrameLayout.LayoutParams(dpToPx(42), dpToPx(42), android.view.Gravity.BOTTOM or android.view.Gravity.END)
+				)
 
-			// Drag frame to move & select
-			var dX = 0f
-			var dY = 0f
-			var moved = false
-			frame.setOnTouchListener { v, event ->
-				when (event.action) {
-					MotionEvent.ACTION_DOWN -> {
-						dX = v.x - event.rawX
-						dY = v.y - event.rawY
-						moved = false
-						if (selectedCustomZoneIndex != idx) {
-							selectedCustomZoneIndex = idx
-							v.bringToFront()
+				val holder = CustomZoneBoxHolder(zoneId, frame, tagView, resizeHandle, accentColor)
+				customZoneBoxHolders.add(holder)
+
+				// Drag frame to move & select (NEVER calls removeAllViews() or bringToFront() inside touch!)
+				var activePointerId = MotionEvent.INVALID_POINTER_ID
+				var dX = 0f
+				var dY = 0f
+				frame.setOnTouchListener { v, event ->
+					val curW = canvas.width.takeIf { it > minBoxW } ?: return@setOnTouchListener true
+					val curH = canvas.height.takeIf { it > topBarH + minBoxH } ?: return@setOnTouchListener true
+					val curTopBar = binding.customZoneTopBar.height.coerceAtLeast(dpToPx(52))
+					when (event.actionMasked) {
+						MotionEvent.ACTION_DOWN -> {
+							activePointerId = event.getPointerId(0)
+							dX = v.x - event.rawX
+							dY = v.y - event.rawY
+							if (selectedCustomZoneId != zoneId) {
+								selectedCustomZoneId = zoneId
+								updateCustomZoneSelectionVisuals()
+							}
+							true
 						}
-						true
-					}
-					MotionEvent.ACTION_MOVE -> {
-						val newX = (event.rawX + dX).coerceIn(0f, (canvasW - v.width).toFloat().coerceAtLeast(0f))
-						val newY = (event.rawY + dY).coerceIn(topBarH.toFloat(), (canvasH - v.height).toFloat().coerceAtLeast(topBarH.toFloat()))
-						if (kotlin.math.abs(newX - v.x) > 2f || kotlin.math.abs(newY - v.y) > 2f) moved = true
-						v.x = newX
-						v.y = newY
-						val cur = editingCustomZones[idx]
-						editingCustomZones[idx] = cur.copy(
-							leftNorm = (newX / canvasW.toFloat()).coerceIn(0f, 0.90f),
-							topNorm = (newY / canvasH.toFloat()).coerceIn(0f, 0.90f)
-						)
-						true
-					}
-					MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-						if (!moved) {
-							selectedCustomZoneIndex = idx
-							renderCustomZoneEditorBoxes()
+						MotionEvent.ACTION_MOVE -> {
+							if (activePointerId == MotionEvent.INVALID_POINTER_ID) return@setOnTouchListener true
+							val maxX = (curW - v.width).toFloat().coerceAtLeast(0f)
+							val maxY = (curH - v.height).toFloat().coerceAtLeast(curTopBar.toFloat())
+							val newX = (event.rawX + dX).coerceIn(0f, maxX)
+							val newY = (event.rawY + dY).coerceIn(curTopBar.toFloat(), maxY)
+							v.x = newX
+							v.y = newY
+							val curIdx = editingCustomZones.indexOfFirst { it.id == zoneId }
+							if (curIdx in editingCustomZones.indices) {
+								val cur = editingCustomZones[curIdx]
+								val newL = (newX / curW.toFloat()).coerceIn(0f, 0.90f)
+								val newT = (newY / curH.toFloat()).coerceIn(0f, 0.90f)
+								val maxW = (1f - newL).coerceAtLeast(0.08f)
+								val maxH = (1f - newT).coerceAtLeast(0.06f)
+								editingCustomZones[curIdx] = cur.copy(
+									leftNorm = newL,
+									topNorm = newT,
+									widthNorm = cur.widthNorm.coerceIn(0.08f, maxW),
+									heightNorm = cur.heightNorm.coerceIn(0.06f, maxH)
+								)
+							}
+							true
 						}
-						true
+						MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+							activePointerId = MotionEvent.INVALID_POINTER_ID
+							true
+						}
+						else -> true
 					}
-					else -> true
 				}
-			}
 
-			// Drag bottom-right corner handle to resize
-			var initTouchX = 0f
-			var initTouchY = 0f
-			var initW = 0
-			var initH = 0
-			resizeHandle.setOnTouchListener { _, event ->
-				when (event.action) {
-					MotionEvent.ACTION_DOWN -> {
-						initTouchX = event.rawX
-						initTouchY = event.rawY
-						initW = frame.width
-						initH = frame.height
-						selectedCustomZoneIndex = idx
-						frame.bringToFront()
-						true
+				// Drag bottom-right corner handle to resize (NEVER rebuilds canvas views inside touch!)
+				var resizePointerId = MotionEvent.INVALID_POINTER_ID
+				var initTouchX = 0f
+				var initTouchY = 0f
+				var initW = 0
+				var initH = 0
+				resizeHandle.setOnTouchListener { _, event ->
+					val curW = canvas.width.takeIf { it > minBoxW } ?: return@setOnTouchListener true
+					val curH = canvas.height.takeIf { it > topBarH + minBoxH } ?: return@setOnTouchListener true
+					when (event.actionMasked) {
+						MotionEvent.ACTION_DOWN -> {
+							resizePointerId = event.getPointerId(0)
+							initTouchX = event.rawX
+							initTouchY = event.rawY
+							initW = frame.width.coerceAtLeast(minBoxW)
+							initH = frame.height.coerceAtLeast(minBoxH)
+							if (selectedCustomZoneId != zoneId) {
+								selectedCustomZoneId = zoneId
+								updateCustomZoneSelectionVisuals()
+							}
+							true
+						}
+						MotionEvent.ACTION_MOVE -> {
+							if (resizePointerId == MotionEvent.INVALID_POINTER_ID) return@setOnTouchListener true
+							val fx = frame.x.toInt().coerceAtLeast(0)
+							val fy = frame.y.toInt().coerceAtLeast(0)
+							val maxPixelW = (curW - fx).coerceAtLeast(minBoxW)
+							val maxPixelH = (curH - fy).coerceAtLeast(minBoxH)
+							val newW = (initW + (event.rawX - initTouchX).toInt()).coerceIn(minBoxW, maxPixelW)
+							val newH = (initH + (event.rawY - initTouchY).toInt()).coerceIn(minBoxH, maxPixelH)
+							val lp = frame.layoutParams
+							if (lp != null && (lp.width != newW || lp.height != newH)) {
+								lp.width = newW
+								lp.height = newH
+								frame.layoutParams = lp
+							}
+							val curIdx = editingCustomZones.indexOfFirst { it.id == zoneId }
+							if (curIdx in editingCustomZones.indices) {
+								val cur = editingCustomZones[curIdx]
+								val maxNormW = (1f - cur.leftNorm).coerceAtLeast(0.08f)
+								val maxNormH = (1f - cur.topNorm).coerceAtLeast(0.06f)
+								editingCustomZones[curIdx] = cur.copy(
+									widthNorm = (newW / curW.toFloat()).coerceIn(0.08f, maxNormW),
+									heightNorm = (newH / curH.toFloat()).coerceIn(0.06f, maxNormH)
+								)
+							}
+							true
+						}
+						MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+							resizePointerId = MotionEvent.INVALID_POINTER_ID
+							true
+						}
+						else -> true
 					}
-					MotionEvent.ACTION_MOVE -> {
-						val fx = frame.x.toInt()
-						val fy = frame.y.toInt()
-						val newW = (initW + (event.rawX - initTouchX).toInt())
-							.coerceIn(dpToPx(84), (canvasW - fx).coerceAtLeast(dpToPx(84)))
-						val newH = (initH + (event.rawY - initTouchY).toInt())
-							.coerceIn(dpToPx(44), (canvasH - fy).coerceAtLeast(dpToPx(44)))
-						val lp = frame.layoutParams
-						lp.width = newW
-						lp.height = newH
-						frame.layoutParams = lp
-						val cur = editingCustomZones[idx]
-						editingCustomZones[idx] = cur.copy(
-							widthNorm = (newW / canvasW.toFloat()).coerceIn(0.08f, 1f - cur.leftNorm),
-							heightNorm = (newH / canvasH.toFloat()).coerceIn(0.06f, 1f - cur.topNorm)
-						)
-						true
-					}
-					MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-						renderCustomZoneEditorBoxes()
-						true
-					}
-					else -> true
 				}
-			}
 
-			canvas.addView(frame, FrameLayout.LayoutParams(boxW, boxH))
-			frame.x = boxX
-			frame.y = boxY
-			if (isSelected) frame.bringToFront()
+				canvas.addView(frame, FrameLayout.LayoutParams(boxW, boxH))
+				frame.x = boxX
+				frame.y = boxY
+			}
+			updateCustomZoneSelectionVisuals()
+		} catch (e: Exception) {
+			android.util.Log.e("SUMSUBZoneEditor", "renderCustomZoneEditorBoxes error: ${e.message}", e)
 		}
 	}
 
 	private fun saveCustomZonesAndExit() {
-		CustomZoneStore.saveZones(cropPrefs, editingCustomZones)
-		val activeCount = editingCustomZones.count { it.enabled }
-		binding.customZoneEditorOverlay.isVisible = false
-		updateCustomZoneStatusBadge()
-		if (isBackgroundAttachedMode) {
-			PsBackgroundService.notifyCropBoxChanged()
+		try {
+			CustomZoneStore.saveZones(cropPrefs, editingCustomZones)
+			val activeCount = editingCustomZones.count { it.enabled }
+			customZoneBoxHolders.clear()
+			binding.customZoneCanvas.removeAllViews()
+			binding.customZoneEditorOverlay.isVisible = false
+			updateCustomZoneStatusBadge()
+			if (isBackgroundAttachedMode) {
+				PsBackgroundService.notifyCropBoxChanged()
+			}
+			resetMenuButtonTimer()
+			Toast.makeText(
+				this,
+				"บันทึกกรอบแปลทับแล้ว — ใช้ไป $activeCount / ${CustomZoneStore.MAX_ZONES} กรอบ",
+				Toast.LENGTH_LONG
+			).show()
+		} catch (e: Exception) {
+			android.util.Log.e("SUMSUBZoneEditor", "saveCustomZonesAndExit error: ${e.message}", e)
+			binding.customZoneEditorOverlay.isVisible = false
 		}
-		resetMenuButtonTimer()
-		Toast.makeText(
-			this,
-			"บันทึกกรอบแปลทับแล้ว — ใช้ไป $activeCount / ${CustomZoneStore.MAX_ZONES} กรอบ",
-			Toast.LENGTH_LONG
-		).show()
 	}
 
 	private fun updateCustomZoneStatusBadge() {

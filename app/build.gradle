@@ -26,8 +26,8 @@ android {
         applicationId "com.tibansub.app"
         minSdkVersion 26
         targetSdkVersion 33
-        versionCode 229
-        versionName "2.3.1"
+        versionCode 230
+        versionName "2.3.2"
         if (!project.hasProperty("skipNativeCmake")) {
             externalNativeBuild {
                 cmake {

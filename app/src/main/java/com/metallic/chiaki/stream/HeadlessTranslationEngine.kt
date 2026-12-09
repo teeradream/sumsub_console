@@ -119,6 +119,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
     var isPopupZonesMode = false
     var popupDisplayMode = "IN_PLACE" // "IN_PLACE" (GTA 6 Auto-HUD) | "CARDS" (Custom 1-5 In-Place Frames)
+    @Volatile
     var customInPlaceZones: List<CustomInPlaceZone> = emptyList()
     var isAutoHudMissionEnabled = true
     var isPopupLeftEnabled = true
@@ -214,7 +215,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
     @Volatile
     private var isScanningAutoHud = false
-    private val pendingAutoHudCandidates = mutableListOf<AutoHudCandidate>()
+    private val pendingAutoHudCandidates = java.util.concurrent.CopyOnWriteArrayList<AutoHudCandidate>()
     private val activeInPlaceEntries = java.util.concurrent.CopyOnWriteArrayList<ActiveInPlaceEntry>()
     private val translatingInPlaceKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val inPlaceThaiMemoryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -1467,6 +1468,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     }
 
     private fun computeCustomZonesFingerprint(bmp: Bitmap, zones: List<CustomInPlaceZone>): IntArray {
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0 || zones.isEmpty()) return IntArray(0)
         val perZone = 12 // 4x3 coarse grid per custom frame
         val out = IntArray(zones.size * perZone)
         val maxX = (bmp.width - 1).coerceAtLeast(0)
@@ -1495,7 +1497,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         frameBmp: Bitmap,
         zones: List<CustomInPlaceZone>
     ) {
-        if (zones.isEmpty()) {
+        if (zones.isEmpty() || frameBmp.isRecycled) {
             if (!frameBmp.isRecycled) frameBmp.recycle()
             isScanningAutoHud = false
             return
@@ -1505,9 +1507,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val image = InputImage.fromBitmap(frameBmp, 0)
         textRecognizer.process(image)
             .addOnSuccessListener { visionText ->
-                if (!isPopupZonesMode || popupDisplayMode != "CARDS" || isDestroyed || isTranslatingPaused) {
+                if (!isPopupZonesMode || popupDisplayMode != "CARDS" || isDestroyed || isTranslatingPaused || frameBmp.isRecycled) {
                     return@addOnSuccessListener
                 }
+                try {
                 val now = System.currentTimeMillis()
 
                 data class RawCustomPiece(
@@ -1629,6 +1632,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 mainHandler.post {
                     reconcileAutoHudCandidates(detected, now)
                 }
+                } catch (e: Exception) {
+                    Log.w(TAG, "processCustomInPlaceZonesFrame error: ${e.message}")
+                }
             }
             .addOnCompleteListener {
                 if (!frameBmp.isRecycled) frameBmp.recycle()
@@ -1641,7 +1647,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             (popupDisplayMode != "IN_PLACE" && popupDisplayMode != "CARDS")
         ) return
 
-        val matchedActiveIndices = mutableSetOf<Int>()
+        val activeSnapshot = activeInPlaceEntries.toList()
+        val matchedActiveEntries = mutableSetOf<ActiveInPlaceEntry>()
         val nextPending = mutableListOf<AutoHudCandidate>()
         var phonePositionUpdated = false
 
@@ -1651,7 +1658,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
             // 1. Relaxed spatial + text match against already-visible active overlays so OCR jitter & held-phone hand sway
             // NEVER trigger re-translation or blinking!
-            val activeIdx = activeInPlaceEntries.indexOfFirst { entry ->
+            val activeEntry = activeSnapshot.firstOrNull { entry ->
                 val blk = entry.block
                 val blkCx = blk.leftNorm + blk.widthNorm * 0.5f
                 val blkCy = blk.topNorm + blk.heightNorm * 0.5f
@@ -1667,9 +1674,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         kotlin.math.abs(blk.widthNorm - cand.widthNorm) <= 0.06f &&
                         kotlin.math.abs(blk.heightNorm - cand.heightNorm) <= 0.04f)
             }
-            if (activeIdx >= 0) {
-                matchedActiveIndices.add(activeIdx)
-                val activeEntry = activeInPlaceEntries[activeIdx]
+            if (activeEntry != null) {
+                matchedActiveEntries.add(activeEntry)
                 activeEntry.lastSeenMs = now
                 activeEntry.missedScans = 0
                 // Smoothly follow held-phone hand sway WITHOUT changing block ID or re-translating!
@@ -1719,7 +1725,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     if (!hasDanglingMidWordTypingTail(bestText) || (now - updated.firstSeenMs) >= 1400L) {
                         val normKey = bestText.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
                         val key = "${updated.zone}:$normKey"
-                        if (translatingInPlaceKeys.add(key)) {
+                        if (translatingInPlaceKeys.size < 6 && translatingInPlaceKeys.add(key)) {
                             translateAndShowInPlaceBlock(updated, key)
                         }
                     } else {
@@ -1734,9 +1740,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         }
 
         // Increment missedScans ONLY for active overlays that were genuinely absent in this OCR pass
-        for (i in activeInPlaceEntries.indices) {
-            if (i !in matchedActiveIndices) {
-                activeInPlaceEntries[i].missedScans++
+        for (entry in activeSnapshot) {
+            if (entry !in matchedActiveEntries) {
+                entry.missedScans++
             }
         }
 
@@ -1877,7 +1883,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     )
                 )
                 while (activeInPlaceEntries.size > 12) {
-                    activeInPlaceEntries.removeAt(0)
+                    try {
+                        activeInPlaceEntries.removeAt(0)
+                    } catch (_: Exception) {
+                        break
+                    }
                 }
                 publishStateAndSyncTv()
 
@@ -1885,6 +1895,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val side = if (cand.zone == "PHONE") StreamActivity.PopupSide.RIGHT else StreamActivity.PopupSide.LEFT
                     speakPopupTranslation(side, cand.text, thai)
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "translateAndShowInPlaceBlock error: ${e.message}")
             } finally {
                 translatingInPlaceKeys.remove(dedupKey)
             }
