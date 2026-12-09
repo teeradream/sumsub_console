@@ -25,6 +25,7 @@ import android.util.TypedValue
 import android.view.*
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -2405,7 +2406,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			val accentHex = CustomZoneStore.ZONE_ACCENT_COLORS[idx % CustomZoneStore.ZONE_ACCENT_COLORS.size]
 			val accentColor = Color.parseColor(accentHex)
 
-			val boxW = (canvasW * zone.widthNorm).toInt().coerceIn(dpToPx(84), canvasW)
+			val boxW = (canvasW * zone.widthNorm).toInt().coerceIn(dpToPx(84), canvasW.coerceAtLeast(dpToPx(84)))
 			val boxH = (canvasH * zone.heightNorm).toInt().coerceIn(dpToPx(44), (canvasH - topBarH).coerceAtLeast(dpToPx(44)))
 			val boxX = (canvasW * zone.leftNorm).coerceIn(0f, (canvasW - boxW).toFloat().coerceAtLeast(0f))
 			val boxY = (canvasH * zone.topNorm).coerceIn(topBarH.toFloat(), (canvasH - boxH).toFloat().coerceAtLeast(topBarH.toFloat()))
