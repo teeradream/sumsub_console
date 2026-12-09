@@ -1211,7 +1211,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         if (normKey in blockedExact) return true
 
         val letterCount = t.count { it.isLetter() }
-        if (letterCount < 4) return true
+        val minLetters = if (zone == "PHONE") 3 else 4
+        if (letterCount < minLetters) return true
         val words = t.split(Regex("\\s+")).filter { w -> w.any { it.isLetter() } }
 
         // Block short button/control prompts (<= 4 words) across ALL zones (only keep real 5+ word tutorials in LEFT)
@@ -1248,9 +1249,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val trimmed = text.trim()
         val letterCount = trimmed.count { it.isLetter() }
         val nonSpace = trimmed.count { !it.isWhitespace() }.coerceAtLeast(1)
-        if (letterCount.toFloat() / nonSpace < 0.45f) return false
+        if (letterCount.toFloat() / nonSpace < 0.40f) return false
         val words = trimmed.split(Regex("\\s+")).filter { w -> w.any { it.isLetter() } }
-        return words.size >= 2 || letterCount >= 8
+        // Support short-to-medium incoming phone messages ("Hey!", "Call me", "Thanks", "On my way", etc.)
+        return words.size >= 2 || letterCount >= 5
     }
 
     private fun processAutoHudInPlaceFrame(
@@ -1285,9 +1287,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val subCropBottom = (subCropTop + cropPrefs.getFloat("crop_height", 0.22f)).coerceIn(0.75f, 0.96f)
 
                 // Frame-Level Map Screen vs Shop / Wardrobe / Weapon Menu Detector:
-                // 1. Identify Pause Map first (has MAP/BRIEF/PROGRESS/RECENTER/ADD MARKER/SET DESTINATION) so map tooltips are NEVER blocked!
-                // 2. Identify Shop/Wardrobe/Gun menus via shop keywords or stacked menu lists (excluding far-right map legend x > 0.78)
+                // 1. Identify Pause Map first so map tooltips are NEVER blocked.
+                // 2. Identify Phone UI so stacked phone messages/notifications NEVER falsely trigger shop menu block!
+                // 3. Identify Shop/Wardrobe/Gun menus strictly via shop keywords (or dense list + at least 1 shop signal).
                 var mapNavHits = 0
+                var phoneSignalHits = 0
                 var shopKeywordHits = 0
                 var leftMenuListRows = 0
                 var rightMenuListRows = 0
@@ -1301,6 +1305,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     if (Regex("\\b(?:map|brief|progress|recenter|add\\s+marker|set\\s+destination|2d\\s+view|3d\\s+view)\\b", RegexOption.IGNORE_CASE).containsMatchIn(txt)) {
                         mapNavHits++
                     }
+                    if (Regex("\\b(?:messages|suggested|contacts|reply|sent|delivered|missed\\s+call|new\\s+message|buckme)\\b", RegexOption.IGNORE_CASE).containsMatchIn(txt)) {
+                        phoneSignalHits++
+                    }
                     if (!Regex("\\$\\s*\\d").matches(txt) && SHOP_MENU_SIGNAL_REGEX.containsMatchIn(txt)) {
                         shopKeywordHits++
                     }
@@ -1309,7 +1316,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     }
                 }
                 val isMapScreen = mapNavHits >= 2
-                val isShopMenuOpen = !isMapScreen && (shopKeywordHits >= 2 || leftMenuListRows >= 5 || rightMenuListRows >= 5)
+                val isPhoneOpen = phoneSignalHits >= 1
+                val isShopMenuOpen = !isMapScreen && !isPhoneOpen &&
+                    (shopKeywordHits >= 2 || (shopKeywordHits >= 1 && (leftMenuListRows >= 5 || rightMenuListRows >= 5)))
 
                 for (block in visionText.textBlocks) {
                     val bb = block.boundingBox ?: continue
@@ -1325,8 +1334,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     if (b >= 0.995f || t <= 0.005f) continue
                     // Skip top pause/map nav bar ("L1 JASON & LUCIA MAP BRIEF PROGRESS R1")
                     if (t < 0.095f && l > 0.04f && b < 0.14f && bw < 0.25f) continue
-                    // Skip right-bottom map/shop button legend column (x > 0.80, y > 0.58)
-                    if (l > 0.80f && t > 0.58f && bw < 0.20f && block.lines.size <= 2) continue
+                    // Skip right-bottom map button legend column ONLY when on Map screen (NEVER block right-side incoming phone popups!)
+                    if (isMapScreen && l > 0.80f && t > 0.58f && bw < 0.20f && block.lines.size <= 2) continue
 
                     // Reject overly narrow vertical strips (3D poles/signs) or giant blocks that swallow menus
                     if (block.lines.size == 1 && bh > bw * 1.25f) continue
@@ -1341,17 +1350,19 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     // Classify strictly into the 4 GTA 6 targets (and reject noisy 3D world signs!):
                     // 1. LEFT: Top-left tutorial / help box (uniform dark background)
                     // 2. BOTTOM_MISSION: Bottom-center mission objective (y >= 0.85)
-                    // 3. PHONE: Held-up smartphone (anywhere x: 14%..98%, y: 10%..97%, uniform phone surface / chat bubble)
+                    // 3. PHONE: Held-up smartphone & right-side incoming phone notifications (short/medium/long messages!)
                     // 4. MAP_TOOLTIP: Dark opaque card on map when hovering an icon (uniform dark card, center/right)
                     val isUniformCard = preSurface.spread <= 52
+                    val isRightNotifArea = l >= 0.56f && r <= 0.99f && t >= 0.36f && b <= 0.96f
                     val isDarkCard = preSurface.luma <= 96 && preSurface.spread <= 42
-                    val isPhoneBubble = isUniformCard && (preSurface.luma >= 120 || preSurface.b > preSurface.r + 35 || l >= 0.46f)
+                    val isPhoneBubble = (isUniformCard && (preSurface.luma >= 120 || preSurface.b > preSurface.r + 35 || l >= 0.46f)) ||
+                        (isRightNotifArea && preSurface.spread <= 78)
 
                     val zone = when {
                         isAutoHudMissionEnabled && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
                         isShopMenuOpen -> null
                         isPopupLeftEnabled && !isMapScreen && l < 0.40f && r <= 0.48f && t >= 0.02f && b <= 0.62f && bh <= 0.24f && isDarkCard -> "LEFT"
-                        isPopupRightEnabled && !isMapScreen && l >= 0.14f && r <= 0.98f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.40f && bh <= 0.26f -> "PHONE"
+                        isPopupRightEnabled && !isMapScreen && l >= 0.14f && r <= 0.99f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.44f && bh <= 0.28f -> "PHONE"
                         (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.16f && r <= 0.94f && t >= 0.14f && b <= 0.82f && isDarkCard && bw in 0.08f..0.44f && bh <= 0.28f -> "MAP_TOOLTIP"
                         else -> null
                     } ?: continue
@@ -1362,7 +1373,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val cleaned = fixOcrText(
                         block.text.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
                     )
-                    if (cleaned.length < 4) continue
+                    val minLen = if (zone == "PHONE") 3 else 4
+                    if (cleaned.length < minLen) continue
                     if (isButtonOrUiChromeText(cleaned, zone)) continue
 
                     val surface = if (zone == "BOTTOM_MISSION") preSurface.copy(fgHex = "#FFE082") else preSurface
@@ -1735,7 +1747,22 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     nextPending.add(updated)
                 }
             } else {
-                nextPending.add(cand)
+                // Fast-path 1-frame translation for crisp horizontal right-side incoming phone notifications
+                // so short-to-medium popups translate IMMEDIATELY before fading out!
+                val isFastRightPhoneNotif = cand.zone == "PHONE" &&
+                    cand.leftNorm >= 0.56f &&
+                    cand.topNorm >= 0.36f &&
+                    kotlin.math.abs(cand.angleDeg) <= 5.0f &&
+                    !hasDanglingMidWordTypingTail(cand.text)
+                if (isFastRightPhoneNotif || !isFilterPopupHudEnabled) {
+                    val normKey = cand.text.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
+                    val key = "${cand.zone}:$normKey"
+                    if (translatingInPlaceKeys.size < 6 && translatingInPlaceKeys.add(key)) {
+                        translateAndShowInPlaceBlock(cand, key)
+                    }
+                } else {
+                    nextPending.add(cand)
+                }
             }
         }
 
