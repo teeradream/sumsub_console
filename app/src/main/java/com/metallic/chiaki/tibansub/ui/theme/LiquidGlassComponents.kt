@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -497,21 +497,22 @@ fun SettingInfoIconButton(
 
     Box(
         modifier = modifier
-            .size(22.dp)
+            .size(20.dp)
             .clip(CircleShape)
-            .background(tint.copy(alpha = 0.16f))
-            .border(1.dp, tint.copy(alpha = 0.52f), CircleShape)
-            .clickable {
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 showDialog = true
             },
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = Icons.Rounded.Info,
+            imageVector = Icons.Outlined.Info,
             contentDescription = "คำอธิบาย: $title",
-            tint = tint,
-            modifier = Modifier.size(14.dp)
+            tint = Color.White.copy(alpha = 0.34f),
+            modifier = Modifier.size(13.dp)
         )
     }
 
@@ -526,10 +527,10 @@ fun SettingInfoIconButton(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Info,
+                        imageVector = Icons.Outlined.Info,
                         contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(20.dp)
+                        tint = tint.copy(alpha = 0.85f),
+                        modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = title,
