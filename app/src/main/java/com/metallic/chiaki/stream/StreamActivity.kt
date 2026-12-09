@@ -65,6 +65,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		const val EXTRA_CONNECT_INFO = "connect_info"
 		const val EXTRA_XBOX_SESSION = "xbox_session_config"
 		const val EXTRA_ATTACH_BACKGROUND_SERVICE = "attach_background_service"
+		const val EXTRA_OPEN_CUSTOM_ZONE_EDITOR = "open_custom_zone_editor"
 		private const val MIN_SUB_FONT_SIZE = 10
 		private const val MAX_SUB_FONT_SIZE = 80
 		private const val REQUEST_CODE_IMPORT_CACHE_DB = 9042
@@ -410,6 +411,10 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 		// Top-Left Back Button -> Exit Stream back to TIBANSUB Home
 		binding.btnStreamBack.setOnClickListener {
+			if (isPopupZonesMode && popupDisplayMode == "CARDS") {
+				val count = CustomZoneStore.loadZones(cropPrefs).count { it.enabled }
+				Toast.makeText(this, "กรอบแปลทับใช้งานอยู่: ใช้ไป $count / ${CustomZoneStore.MAX_ZONES} กรอบ", Toast.LENGTH_SHORT).show()
+			}
 			finish()
 		}
 
@@ -493,6 +498,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		// TTS voice switch (persisted)
 		isTtsEnabled = cropPrefs.getBoolean("tts_voice_enabled", false)
 		isSkipSpeakerNameInTts = cropPrefs.getBoolean("skip_speaker_name_tts", true)
+		showSpeakerNameInSub = cropPrefs.getBoolean("show_speaker_name_in_sub", true)
 		binding.ttsVoiceSwitch.isChecked = isTtsEnabled
 		binding.switchApiMasterTts.isChecked = isTtsEnabled
 		binding.useGeminiTtsSwitch.isVisible = isTtsEnabled
@@ -641,7 +647,11 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		if (isBackgroundAttachedMode) {
 			binding.progressBar.visibility = View.GONE
 			PsBackgroundService.activeInstance?.attachMonitorSurface(binding.surfaceView) {
-				::binding.isInitialized && (binding.cropEditorOverlay.isVisible || binding.menuPanelContainer.isVisible)
+				::binding.isInitialized && (
+					binding.cropEditorOverlay.isVisible ||
+						binding.customZoneEditorOverlay.isVisible ||
+						binding.menuPanelContainer.isVisible
+				)
 			}
 			PsBackgroundService.activeInstance?.streamInput?.observe(this)
 			observeBackgroundServiceState()
@@ -680,14 +690,31 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		setupTopQuickDrawer()
 		setupNoteTranslationFeature()
 		setupPopupZonesControls()
+		setupCustomZoneEditor()
+		updateCustomZoneStatusBadge()
 		updateQuickDrawerUI()
 		updateGeminiApiStatusUI()
 		applyViceCityThemeAndFont()
 		if (!isBackgroundAttachedMode) {
 			uiVisibilityHandler.postDelayed(captureRunnable, 1500)
 		}
+		if (intent.getBooleanExtra(EXTRA_OPEN_CUSTOM_ZONE_EDITOR, false)) {
+			popupDisplayMode = "CARDS"
+			isPopupZonesMode = true
+			cropPrefs.edit()
+				.putString("popup_display_mode", "CARDS")
+				.putBoolean("popup_zones_mode", true)
+				.apply()
+			applyExtraTranslateModeUI()
+			if (isBackgroundAttachedMode) PsBackgroundService.notifySettingsChanged()
+			binding.root.post { openCustomZoneEditor() }
+		}
 		resetMenuButtonTimer()
 	}
+
+	private var showSpeakerNameInSub = true
+	private val editingCustomZones = mutableListOf<CustomInPlaceZone>()
+	private var selectedCustomZoneIndex = 0
 
 	private fun observeBackgroundServiceState() {
 		ocrScope.launch {
@@ -941,10 +968,15 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			window.attributes = lp
 			resetMenuButtonTimer()
 		}
+		updateCustomZoneStatusBadge()
 	}
 
 	@Deprecated("Deprecated in Java")
 	override fun onBackPressed() {
+		if (::binding.isInitialized && binding.customZoneEditorOverlay.isVisible) {
+			saveCustomZonesAndExit()
+			return
+		}
 		if (::binding.isInitialized && isTvBlackScreenMode) {
 			setTvBlackScreenMode(false)
 			return
@@ -1002,25 +1034,26 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		android.util.Log.d("PSTranslatorOCR", "Detected dialogue: $text")
 		ocrScope.launch {
 			try {
-				val englishForTranslate = if (isSkipSpeakerNameInTts) stripSpeakerPrefix(text) else text
-				val rawThai = translateToThai(englishForTranslate, isPopup = false)
-				val thai = if (isSkipSpeakerNameInTts) stripSpeakerPrefix(rawThai) else rawThai
+				showSpeakerNameInSub = cropPrefs.getBoolean("show_speaker_name_in_sub", true)
+				val rawThai = translateToThai(text, isPopup = false)
+				val displayEn = if (showSpeakerNameInSub) text else stripSpeakerPrefix(text)
+				val thai = if (showSpeakerNameInSub) rawThai else stripSpeakerPrefix(rawThai)
 				android.util.Log.d("PSTranslatorOCR", "Translated text: $thai")
 				val isDuplicateThai = isSimilarThai(thai, lastTranslatedThai) ||
 					subtitleHistory.take(2).any { isSimilarThai(thai, it.thai) }
 				if (!isDuplicateThai) {
-					if (thai != englishForTranslate) {
+					if (thai != displayEn) {
 						lastTranslatedEnglish = text
 					}
 					lastTranslatedThai = thai
-					subtitleHistory.add(0, SubtitleHistoryItem(englishForTranslate, thai))
+					subtitleHistory.add(0, SubtitleHistoryItem(displayEn, thai))
 					while (subtitleHistory.size > maxHistoryLines) {
 						subtitleHistory.removeAt(subtitleHistory.size - 1)
 					}
 					renderSubtitles()
 					scheduleMainSubtitleAutoHide()
-					if (isTtsEnabled && thai != englishForTranslate) {
-						speakTranslation(text, thai)
+					if (isTtsEnabled && thai != displayEn) {
+						speakTranslation(text, rawThai)
 					}
 				}
 			} finally {
@@ -2296,6 +2329,257 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	}
 
 	@SuppressLint("ClickableViewAccessibility")
+	private fun setupCustomZoneEditor() {
+		binding.btnOpenCustomZoneEditor.setOnClickListener {
+			binding.menuPanelContainer.isVisible = false
+			openCustomZoneEditor()
+		}
+		binding.btnCustomZoneStatusPill.setOnClickListener {
+			openCustomZoneEditor()
+		}
+		binding.btnAddCustomZone.setOnClickListener {
+			val next = CustomZoneStore.nextNewZone(editingCustomZones)
+			if (next == null) {
+				Toast.makeText(this, "เพิ่มได้สูงสุด ${CustomZoneStore.MAX_ZONES} กรอบเท่านั้น", Toast.LENGTH_SHORT).show()
+				return@setOnClickListener
+			}
+			editingCustomZones.add(next)
+			selectedCustomZoneIndex = editingCustomZones.lastIndex
+			renderCustomZoneEditorBoxes()
+		}
+		binding.btnDeleteCustomZone.setOnClickListener {
+			if (editingCustomZones.size <= 1) {
+				Toast.makeText(this, "ต้องมีอย่างน้อย 1 กรอบ (หากไม่ใช้ให้ปิดสวิตช์โหมดแปลทับ)", Toast.LENGTH_SHORT).show()
+				return@setOnClickListener
+			}
+			val idx = selectedCustomZoneIndex.coerceIn(0, editingCustomZones.lastIndex)
+			editingCustomZones.removeAt(idx)
+			selectedCustomZoneIndex = (idx - 1).coerceAtLeast(0)
+			renderCustomZoneEditorBoxes()
+		}
+		binding.btnResetCustomZones.setOnClickListener {
+			editingCustomZones.clear()
+			editingCustomZones.addAll(CustomZoneStore.defaultZones(null))
+			selectedCustomZoneIndex = 0
+			renderCustomZoneEditorBoxes()
+			Toast.makeText(this, "รีเซ็ตเป็น 2 กรอบเริ่มต้นแล้ว", Toast.LENGTH_SHORT).show()
+		}
+		binding.btnSaveCustomZones.setOnClickListener {
+			saveCustomZonesAndExit()
+		}
+	}
+
+	private fun openCustomZoneEditor() {
+		editingCustomZones.clear()
+		editingCustomZones.addAll(CustomZoneStore.loadZones(cropPrefs))
+		if (editingCustomZones.isEmpty()) {
+			editingCustomZones.addAll(CustomZoneStore.defaultZones(cropPrefs))
+		}
+		selectedCustomZoneIndex = selectedCustomZoneIndex.coerceIn(0, editingCustomZones.lastIndex)
+		binding.customZoneEditorOverlay.isVisible = true
+		binding.customZoneCanvas.post {
+			renderCustomZoneEditorBoxes()
+		}
+	}
+
+	@SuppressLint("ClickableViewAccessibility")
+	private fun renderCustomZoneEditorBoxes() {
+		if (!::binding.isInitialized) return
+		val canvas = binding.customZoneCanvas
+		val canvasW = canvas.width
+		val canvasH = canvas.height
+		val topBarH = binding.customZoneTopBar.height.coerceAtLeast(dpToPx(52))
+		val count = editingCustomZones.size
+
+		binding.tvCustomZoneEditorCount.text = "ใช้ไป $count / ${CustomZoneStore.MAX_ZONES} กรอบ"
+		binding.btnAddCustomZone.isEnabled = count < CustomZoneStore.MAX_ZONES
+		binding.btnAddCustomZone.alpha = if (count < CustomZoneStore.MAX_ZONES) 1.0f else 0.45f
+		binding.btnDeleteCustomZone.isEnabled = count > 1
+		binding.btnDeleteCustomZone.alpha = if (count > 1) 1.0f else 0.45f
+
+		if (canvasW <= 0 || canvasH <= 0) return
+		canvas.removeAllViews()
+
+		editingCustomZones.forEachIndexed { idx, zone ->
+			val isSelected = idx == selectedCustomZoneIndex
+			val accentHex = CustomZoneStore.ZONE_ACCENT_COLORS[idx % CustomZoneStore.ZONE_ACCENT_COLORS.size]
+			val accentColor = Color.parseColor(accentHex)
+
+			val boxW = (canvasW * zone.widthNorm).toInt().coerceIn(dpToPx(84), canvasW)
+			val boxH = (canvasH * zone.heightNorm).toInt().coerceIn(dpToPx(44), (canvasH - topBarH).coerceAtLeast(dpToPx(44)))
+			val boxX = (canvasW * zone.leftNorm).coerceIn(0f, (canvasW - boxW).toFloat().coerceAtLeast(0f))
+			val boxY = (canvasH * zone.topNorm).coerceIn(topBarH.toFloat(), (canvasH - boxH).toFloat().coerceAtLeast(topBarH.toFloat()))
+
+			val frame = FrameLayout(this).apply {
+				val bg = android.graphics.drawable.GradientDrawable().apply {
+					shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+					cornerRadius = dpToPx(10).toFloat()
+					setColor(
+						Color.argb(
+							if (isSelected) 62 else 34,
+							Color.red(accentColor),
+							Color.green(accentColor),
+							Color.blue(accentColor)
+						)
+					)
+					setStroke(dpToPx(if (isSelected) 3 else 2), accentColor)
+				}
+				background = bg
+				isClickable = true
+				isFocusable = true
+			}
+
+			val tagView = TextView(this).apply {
+				text = if (isSelected) "กรอบ ${idx + 1} (เลือกอยู่)" else "กรอบ ${idx + 1}"
+				setTextColor(Color.parseColor("#0B1020"))
+				setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+				setTypeface(null, android.graphics.Typeface.BOLD)
+				setPadding(dpToPx(8), dpToPx(3), dpToPx(8), dpToPx(3))
+				background = android.graphics.drawable.GradientDrawable().apply {
+					cornerRadius = dpToPx(8).toFloat()
+					setColor(accentColor)
+				}
+			}
+			frame.addView(
+				tagView,
+				FrameLayout.LayoutParams(
+					FrameLayout.LayoutParams.WRAP_CONTENT,
+					FrameLayout.LayoutParams.WRAP_CONTENT,
+					android.view.Gravity.TOP or android.view.Gravity.START
+				).apply {
+					leftMargin = dpToPx(6)
+					topMargin = dpToPx(6)
+				}
+			)
+
+			val resizeHandle = ImageView(this).apply {
+				setImageResource(R.drawable.ic_resize_handle)
+				setColorFilter(accentColor)
+				setPadding(dpToPx(6), dpToPx(6), dpToPx(6), dpToPx(6))
+				isClickable = true
+				isFocusable = true
+			}
+			frame.addView(
+				resizeHandle,
+				FrameLayout.LayoutParams(dpToPx(38), dpToPx(38), android.view.Gravity.BOTTOM or android.view.Gravity.END)
+			)
+
+			// Drag frame to move & select
+			var dX = 0f
+			var dY = 0f
+			var moved = false
+			frame.setOnTouchListener { v, event ->
+				when (event.action) {
+					MotionEvent.ACTION_DOWN -> {
+						dX = v.x - event.rawX
+						dY = v.y - event.rawY
+						moved = false
+						if (selectedCustomZoneIndex != idx) {
+							selectedCustomZoneIndex = idx
+							v.bringToFront()
+						}
+						true
+					}
+					MotionEvent.ACTION_MOVE -> {
+						val newX = (event.rawX + dX).coerceIn(0f, (canvasW - v.width).toFloat().coerceAtLeast(0f))
+						val newY = (event.rawY + dY).coerceIn(topBarH.toFloat(), (canvasH - v.height).toFloat().coerceAtLeast(topBarH.toFloat()))
+						if (kotlin.math.abs(newX - v.x) > 2f || kotlin.math.abs(newY - v.y) > 2f) moved = true
+						v.x = newX
+						v.y = newY
+						val cur = editingCustomZones[idx]
+						editingCustomZones[idx] = cur.copy(
+							leftNorm = (newX / canvasW.toFloat()).coerceIn(0f, 0.90f),
+							topNorm = (newY / canvasH.toFloat()).coerceIn(0f, 0.90f)
+						)
+						true
+					}
+					MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+						if (!moved) {
+							selectedCustomZoneIndex = idx
+							renderCustomZoneEditorBoxes()
+						}
+						true
+					}
+					else -> true
+				}
+			}
+
+			// Drag bottom-right corner handle to resize
+			var initTouchX = 0f
+			var initTouchY = 0f
+			var initW = 0
+			var initH = 0
+			resizeHandle.setOnTouchListener { _, event ->
+				when (event.action) {
+					MotionEvent.ACTION_DOWN -> {
+						initTouchX = event.rawX
+						initTouchY = event.rawY
+						initW = frame.width
+						initH = frame.height
+						selectedCustomZoneIndex = idx
+						frame.bringToFront()
+						true
+					}
+					MotionEvent.ACTION_MOVE -> {
+						val fx = frame.x.toInt()
+						val fy = frame.y.toInt()
+						val newW = (initW + (event.rawX - initTouchX).toInt())
+							.coerceIn(dpToPx(84), (canvasW - fx).coerceAtLeast(dpToPx(84)))
+						val newH = (initH + (event.rawY - initTouchY).toInt())
+							.coerceIn(dpToPx(44), (canvasH - fy).coerceAtLeast(dpToPx(44)))
+						val lp = frame.layoutParams
+						lp.width = newW
+						lp.height = newH
+						frame.layoutParams = lp
+						val cur = editingCustomZones[idx]
+						editingCustomZones[idx] = cur.copy(
+							widthNorm = (newW / canvasW.toFloat()).coerceIn(0.08f, 1f - cur.leftNorm),
+							heightNorm = (newH / canvasH.toFloat()).coerceIn(0.06f, 1f - cur.topNorm)
+						)
+						true
+					}
+					MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+						renderCustomZoneEditorBoxes()
+						true
+					}
+					else -> true
+				}
+			}
+
+			canvas.addView(frame, FrameLayout.LayoutParams(boxW, boxH))
+			frame.x = boxX
+			frame.y = boxY
+			if (isSelected) frame.bringToFront()
+		}
+	}
+
+	private fun saveCustomZonesAndExit() {
+		CustomZoneStore.saveZones(cropPrefs, editingCustomZones)
+		val activeCount = editingCustomZones.count { it.enabled }
+		binding.customZoneEditorOverlay.isVisible = false
+		updateCustomZoneStatusBadge()
+		if (isBackgroundAttachedMode) {
+			PsBackgroundService.notifyCropBoxChanged()
+		}
+		resetMenuButtonTimer()
+		Toast.makeText(
+			this,
+			"บันทึกกรอบแปลทับแล้ว — ใช้ไป $activeCount / ${CustomZoneStore.MAX_ZONES} กรอบ",
+			Toast.LENGTH_LONG
+		).show()
+	}
+
+	private fun updateCustomZoneStatusBadge() {
+		if (!::binding.isInitialized) return
+		val count = CustomZoneStore.loadZones(cropPrefs).count { it.enabled }
+		val isCustomMode = isPopupZonesMode && popupDisplayMode == "CARDS"
+		binding.btnOpenCustomZoneEditor.text = "ตั้งค่ากรอบแปลทับในหน้ารีโมท (ใช้ไป $count / ${CustomZoneStore.MAX_ZONES} กรอบ)"
+		binding.btnOpenCustomZoneEditor.isVisible = isCustomMode
+		binding.tvCustomZoneStatusPill.text = "กรอบแปลทับ: ใช้ไป $count / ${CustomZoneStore.MAX_ZONES} กรอบ (แตะตั้งค่า)"
+		binding.btnCustomZoneStatusPill.isVisible = isCustomMode && !isTextOnlyMode && !isTvBlackScreenMode
+	}
+
+	@SuppressLint("ClickableViewAccessibility")
 	private fun setupTopQuickDrawer() {
 		var startY = 0f
 		binding.topDrawerHandle.setOnTouchListener { _, event ->
@@ -3300,7 +3584,11 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		hideNoteTranslationCard()
 
 		binding.popupZonesConfigContainer.isVisible = isPopupZonesMode
-		binding.switchAutoHudMission.isVisible = isPopupZonesMode && popupDisplayMode == "IN_PLACE"
+		val isGta6Mode = isPopupZonesMode && popupDisplayMode == "IN_PLACE"
+		binding.switchPopupLeftZone.isVisible = isGta6Mode
+		binding.switchPopupRightZone.isVisible = isGta6Mode
+		binding.switchAutoHudMission.isVisible = isGta6Mode
+		updateCustomZoneStatusBadge()
 
 		if (!isPopupZonesMode) {
 			hidePopupCard(PopupSide.LEFT)
@@ -3308,11 +3596,10 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			lastPopupLeftEnglish = ""
 			lastPopupRightEnglish = ""
 			clearInPlaceOverlayViews()
-		} else if (popupDisplayMode == "IN_PLACE") {
+		} else {
+			// Both GTA 6 Auto-HUD and Custom 1-5 Frames render In-Place (no floating Left/Right cards)
 			hidePopupCard(PopupSide.LEFT)
 			hidePopupCard(PopupSide.RIGHT)
-		} else {
-			clearInPlaceOverlayViews()
 		}
 		syncPopupCardVisibility()
 		updateQuickDrawerUI()

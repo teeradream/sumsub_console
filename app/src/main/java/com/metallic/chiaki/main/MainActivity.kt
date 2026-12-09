@@ -207,7 +207,8 @@ class MainActivity : AppCompatActivity() {
                                         psPairingManualId = null
                                         showPsPairingOverlay = true
                                     },
-                                    onOpenRemoteMonitor = { openRemoteMonitorScreen() },
+                                    onOpenRemoteMonitor = { openRemoteMonitorScreen(openCustomZoneEditor = false) },
+                                    onOpenCustomZoneEditor = { openRemoteMonitorScreen(openCustomZoneEditor = true) },
                                     onTogglePauseAll = { paused -> PsBackgroundService.setTranslatingPaused(paused) },
                                     onDisconnectPs = { PsBackgroundService.stopBackgroundSession(this@MainActivity) },
                                     onSubmitLoginPin = { pin -> PsBackgroundService.submitLoginPin(pin) },
@@ -251,7 +252,7 @@ class MainActivity : AppCompatActivity() {
                                                 showPsPairingOverlay = true
                                             }
                                         },
-                                        onOpenRemoteMonitor = { openRemoteMonitorScreen() },
+                                        onOpenRemoteMonitor = { openRemoteMonitorScreen(openCustomZoneEditor = false) },
                                         onDisconnectPs = { PsBackgroundService.stopBackgroundSession(this@MainActivity) },
                                         onWakePsHost = { host -> wakeupHost(host) },
                                         onDeleteManualHost = { mHost -> viewModel.deleteManualHost(mHost.manualHost) },
@@ -495,13 +496,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openRemoteMonitorScreen() {
+    private fun openRemoteMonitorScreen(openCustomZoneEditor: Boolean = false) {
         if (!PsBackgroundService.isSessionActive()) {
             Toast.makeText(this, "กรุณาเชื่อมต่อเครื่อง PlayStation ก่อนครับ", Toast.LENGTH_SHORT).show()
             return
         }
         Intent(this, StreamActivity::class.java).also {
             it.putExtra(StreamActivity.EXTRA_ATTACH_BACKGROUND_SERVICE, true)
+            if (openCustomZoneEditor) {
+                it.putExtra(StreamActivity.EXTRA_OPEN_CUSTOM_ZONE_EDITOR, true)
+            }
             startActivity(it)
         }
     }

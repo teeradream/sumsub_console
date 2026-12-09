@@ -87,6 +87,7 @@ fun PsCompanionHubScreen(
     onAddManualHostIp: (String) -> Unit,
     onOpenPsPairing: (String?) -> Unit,
     onOpenRemoteMonitor: () -> Unit,
+    onOpenCustomZoneEditor: () -> Unit,
     onTogglePauseAll: (Boolean) -> Unit,
     onDisconnectPs: () -> Unit,
     onSubmitLoginPin: (String) -> Unit,
@@ -545,7 +546,8 @@ fun PsCompanionHubScreen(
         when (selectedSettingsTab) {
             0 -> SubtitleLiveSettingsCard(
                 settings = settings,
-                onUpdate = onUpdateSettings
+                onUpdate = onUpdateSettings,
+                onOpenCustomZoneEditor = onOpenCustomZoneEditor
             )
             1 -> VoiceLiveSettingsCard(
                 settings = settings,
@@ -695,448 +697,416 @@ private fun PsHostListSection(
 @Composable
 private fun SubtitleLiveSettingsCard(
     settings: PreSettingsSnapshot,
-    onUpdate: (PreSettingsSnapshot) -> Unit
+    onUpdate: (PreSettingsSnapshot) -> Unit,
+    onOpenCustomZoneEditor: () -> Unit
 ) {
     LiquidGlassCard(accentRimColor = TibanColors.AccentCyan) {
-        Text(
-            text = "ปรับแต่งซับไตเติล & ตำแหน่งกรอบ (ซิงก์สดขึ้นทีวี)",
-            fontFamily = TibanPromptFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            color = Color.White
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-
-        LiquidGlassToggleRow(
-            title = "เปิดแสดงซับไตเติลหลัก",
-            checked = settings.subOverlayEnabled,
-            onCheckedChange = { onUpdate(settings.copy(subOverlayEnabled = it)) }
-        )
-
-        // Font Size
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "ขนาดฟอนต์ซับหลัก: ${settings.subFontSizeSp} sp",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 13.sp,
-            color = TibanColors.TextSecondary
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-            listOf(20, 26, 34, 44).forEach { sz ->
-                LiquidGlassSelectablePill(
-                    label = "${sz}sp",
-                    selected = settings.subFontSizeSp == sz,
-                    onClick = { onUpdate(settings.copy(subFontSizeSp = sz)) }
-                )
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "ตั้งค่าซับไตเติล & การแปลทับ",
+                fontFamily = TibanPromptFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            SettingInfoIconButton(
+                title = "การตั้งค่าซับไตเติลแบบเรียลไทม์",
+                detail = "การปรับทุกอย่างในหน้านี้จะซิงก์ไปแสดงผลสดบนทั้งหน้าจอมือถือและแอป SUMSUB TV ทันทีโดยไม่ต้องรีสตาร์ตสตรีม"
+            )
         }
-        Slider(
-            value = settings.subFontSizeSp.toFloat(),
-            onValueChange = { onUpdate(settings.copy(subFontSizeSp = it.roundToInt().coerceIn(10, 80))) },
-            valueRange = 10f..80f,
-            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
-        )
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // Main Subtitle Vertical Position (LIVE TV PREVIEW!)
-        Text(
-            text = "ตำแหน่งความสูงซับหลัก (ขึ้น–ลง): ${settings.subVerticalPercent}% (ขยับเห็นบนทีวีสด)",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 13.sp,
-            color = TibanColors.AccentCyan
-        )
-        Slider(
-            value = settings.subVerticalPercent.toFloat(),
-            onValueChange = { raw ->
-                val pct = raw.roundToInt().coerceIn(0, 100)
-                onUpdate(settings.copy(subVerticalPercent = pct))
-                PsBackgroundService.previewMainSubVertical(pct)
-            },
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
-        )
+        // GROUP 1: Main Subtitle Size & Position
+        LiquidGlassSettingGroup(
+            title = "ซับหลัก — ขนาด & ตำแหน่ง",
+            accentColor = TibanColors.AccentCyan,
+            infoDetail = "ปรับเปิด-ปิดซับบทสนทนาหลัก ขนาดตัวอักษร และความสูงของกล่องซับหลักบนหน้าจอทีวีและมือถือ"
+        ) {
+            LiquidGlassToggleRow(
+                title = "เปิดแสดงซับไตเติลหลัก",
+                infoDetail = "เปิดหรือปิดการแสดงแถบซับไตเติลบทสนทนาหลักที่ด้านล่างของหน้าจอทีวีและมือถือ หากปิดไว้ ระบบจะยังคงเสียงพากย์หรือการแปลทับ HUD ได้ตามปกติ",
+                checked = settings.subOverlayEnabled,
+                onCheckedChange = { onUpdate(settings.copy(subOverlayEnabled = it)) }
+            )
 
-        // Subtitle Color
-        Text(
-            text = "สีข้อความซับหลัก:",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 13.sp,
-            color = TibanColors.TextSecondary
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            SUB_COLOR_OPTIONS.forEach { (hex, label) ->
-                LiquidGlassSelectablePill(
-                    label = label,
-                    selected = settings.subTextColorHex.equals(hex, ignoreCase = true),
-                    onClick = { onUpdate(settings.copy(subTextColorHex = hex)) }
-                )
+            LiquidGlassSectionDivider()
+
+            SettingLabelWithInfo(
+                text = "ขนาดฟอนต์ซับหลัก: ${settings.subFontSizeSp} sp",
+                infoTitle = "ขนาดฟอนต์ซับหลัก",
+                infoDetail = "ปรับขนาดตัวอักษรของซับบทสนทนาหลัก (10–80 sp) เลือกค่าด่วนหรือเลื่อนแถบได้ตามระยะการนั่งดูทีวี แนะนำ 26–34 sp สำหรับทีวี 55–65 นิ้ว"
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                listOf(20, 26, 34, 44).forEach { sz ->
+                    LiquidGlassSelectablePill(
+                        label = "${sz}sp",
+                        selected = settings.subFontSizeSp == sz,
+                        onClick = { onUpdate(settings.copy(subFontSizeSp = sz)) }
+                    )
+                }
             }
+            Slider(
+                value = settings.subFontSizeSp.toFloat(),
+                onValueChange = { onUpdate(settings.copy(subFontSizeSp = it.roundToInt().coerceIn(10, 80))) },
+                valueRange = 10f..80f,
+                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
+            )
+
+            LiquidGlassSectionDivider()
+
+            SettingLabelWithInfo(
+                text = "ตำแหน่งความสูงซับหลัก: ${settings.subVerticalPercent}%",
+                infoTitle = "ตำแหน่งความสูงซับหลัก (ขึ้น–ลง)",
+                infoDetail = "เลื่อนแถบเพื่อขยับกล่องซับหลักขึ้นหรือลงให้พอดีกับตำแหน่งซับภาษาอังกฤษในเกม ขณะเลื่อนจะส่งกล่องตัวอย่างไปแสดงบนทีวีแบบสดๆ ให้จัดวางได้เป๊ะ",
+                color = TibanColors.AccentCyan
+            )
+            Slider(
+                value = settings.subVerticalPercent.toFloat(),
+                onValueChange = { raw ->
+                    val pct = raw.roundToInt().coerceIn(0, 100)
+                    onUpdate(settings.copy(subVerticalPercent = pct))
+                    PsBackgroundService.previewMainSubVertical(pct)
+                },
+                valueRange = 0f..100f,
+                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
+            )
         }
 
-        // Speaker Name Color Mode
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "สีชื่อตัวละคร:",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 13.sp,
-            color = TibanColors.TextSecondary
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf("SAME" to "สีเดียวกับซับ", "CUSTOM" to "กำหนดเอง", "AUTO" to "แยกสีอัตโนมัติ 0ms").forEach { (mode, label) ->
-                LiquidGlassSelectablePill(
-                    label = label,
-                    selected = settings.subSpeakerColorMode == mode,
-                    onClick = { onUpdate(settings.copy(subSpeakerColorMode = mode)) }
-                )
-            }
-        }
-        if (settings.subSpeakerColorMode == "CUSTOM") {
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // GROUP 2: Subtitle Text Color & Character Name
+        LiquidGlassSettingGroup(
+            title = "สีซับ & ชื่อตัวละคร",
+            accentColor = TibanColors.AccentGold,
+            infoDetail = "กำหนดสีตัวอักษรซับหลัก เปิดหรือปิดการแสดงชื่อตัวละครหน้าประโยค และเลือกโหมดสีชื่อผู้พูด"
+        ) {
+            SettingLabelWithInfo(
+                text = "สีข้อความซับหลัก",
+                infoDetail = "เลือกสีตัวอักษรของบทพูดหลักให้ตัดกับฉากของเกมและอ่านสบายตาที่สุด",
+                tint = TibanColors.AccentGold
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 SUB_COLOR_OPTIONS.forEach { (hex, label) ->
                     LiquidGlassSelectablePill(
                         label = label,
-                        selected = settings.subSpeakerCustomColorHex.equals(hex, ignoreCase = true),
-                        onClick = { onUpdate(settings.copy(subSpeakerCustomColorHex = hex)) }
+                        selected = settings.subTextColorHex.equals(hex, ignoreCase = true),
+                        onClick = { onUpdate(settings.copy(subTextColorHex = hex)) }
                     )
+                }
+            }
+
+            LiquidGlassSectionDivider()
+
+            LiquidGlassToggleRow(
+                title = "แสดงชื่อตัวละครหน้าซับหลัก",
+                infoDetail = "เปิดไว้เพื่อแสดงชื่อผู้พูดหน้าประโยค เช่น 'เจสัน: ...' หรือ 'ลูเซีย: ...' เพื่อให้ง่ายต่อการติดตามว่าใครกำลังพูด หากปิดจะซ่อนชื่อตัวละครออกให้เหลือเฉพาะบทพูดล้วนๆ (แยกอิสระจากการข้ามชื่อตัวละครตอนพากย์เสียง TTS)",
+                checked = settings.showSpeakerNameInSub,
+                onCheckedChange = { onUpdate(settings.copy(showSpeakerNameInSub = it)) }
+            )
+
+            if (settings.showSpeakerNameInSub) {
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingLabelWithInfo(
+                    text = "โหมดสีชื่อตัวละคร",
+                    infoDetail = "สีเดียวกับซับ: ใช้สีเดียวกับบทพูด • กำหนดเอง: เลือกสีชื่อผู้พูดเองทุกตัวละคร • แยกสีอัตโนมัติ 0ms: ระบบสุ่มสีประจำตัวให้แต่ละตัวละครไม่ซ้ำกันอัตโนมัติ",
+                    tint = TibanColors.AccentGold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("SAME" to "สีเดียวกับซับ", "CUSTOM" to "กำหนดเอง", "AUTO" to "แยกสีอัตโนมัติ 0ms").forEach { (mode, label) ->
+                        LiquidGlassSelectablePill(
+                            label = label,
+                            selected = settings.subSpeakerColorMode == mode,
+                            onClick = { onUpdate(settings.copy(subSpeakerColorMode = mode)) }
+                        )
+                    }
+                }
+                if (settings.subSpeakerColorMode == "CUSTOM") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        SUB_COLOR_OPTIONS.forEach { (hex, label) ->
+                            LiquidGlassSelectablePill(
+                                label = label,
+                                selected = settings.subSpeakerCustomColorHex.equals(hex, ignoreCase = true),
+                                onClick = { onUpdate(settings.copy(subSpeakerCustomColorHex = hex)) }
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Background & Opacity
-        Spacer(modifier = Modifier.height(8.dp))
-        LiquidGlassToggleRow(
-            title = "พื้นหลังซับไตเติล (ความโปร่งแสง ${settings.subBgOpacity}%)",
-            checked = settings.subBgEnabled,
-            onCheckedChange = { onUpdate(settings.copy(subBgEnabled = it)) }
-        )
-        if (settings.subBgEnabled) {
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // GROUP 3: Background, History & Duration
+        LiquidGlassSettingGroup(
+            title = "พื้นหลัง & ระยะเวลาแสดงซับหลัก",
+            accentColor = TibanColors.AccentMint,
+            infoDetail = "ปรับความทึบของแถบพื้นหลังหลังตัวอักษร จำนวนบรรทัดย้อนหลัง และเวลาที่จะให้ซับหายไปอัตโนมัติ"
+        ) {
+            LiquidGlassToggleRow(
+                title = "พื้นหลังซับไตเติล (${settings.subBgOpacity}%)",
+                infoDetail = "เปิดแถบสีดำโปร่งแสงหลังข้อความซับหลักเพื่อบังซับอังกฤษเดิมและช่วยให้อ่านชัดในฉากสว่าง ปรับความทึบได้ตั้งแต่ 0% ถึง 100%",
+                checked = settings.subBgEnabled,
+                onCheckedChange = { onUpdate(settings.copy(subBgEnabled = it)) }
+            )
+            if (settings.subBgEnabled) {
+                Slider(
+                    value = settings.subBgOpacity.toFloat(),
+                    onValueChange = { onUpdate(settings.copy(subBgOpacity = it.roundToInt().coerceIn(0, 100))) },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
+                )
+            }
+
+            LiquidGlassSectionDivider()
+
+            SettingLabelWithInfo(
+                text = "จำนวนบรรทัดซับย้อนหลัง: ${settings.subHistoryLimit} บรรทัด",
+                infoTitle = "จำนวนบรรทัดซับย้อนหลัง",
+                infoDetail = "เลือกว่าจะให้แสดงบทพูดย้อนหลังพร้อมกันกี่ประโยค (1 บรรทัด = สะอาดเหมือนหนัง, 2–3 บรรทัด = อ่านทวนประโยคก่อนหน้าได้ทันเวลาตัวละครพูดเร็ว)",
+                tint = TibanColors.AccentMint
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(1, 2, 3).forEach { lines ->
+                    LiquidGlassSelectablePill(
+                        label = "$lines บรรทัด",
+                        selected = settings.subHistoryLimit == lines,
+                        onClick = { onUpdate(settings.copy(subHistoryLimit = lines)) }
+                    )
+                }
+            }
+
+            LiquidGlassSectionDivider()
+
+            SettingLabelWithInfo(
+                text = "เวลาแสดงซับหลัก: ${if (settings.subHoldSeconds <= 0) "ค้างตลอด" else "${settings.subHoldSeconds} วินาที"}",
+                infoTitle = "เวลาแสดงซับหลักบนจอ",
+                infoDetail = "กำหนดระยะเวลาที่ซับหลักจะค้างอยู่บนหน้าจอก่อนจางหายไปเมื่อไม่มีบทพูดใหม่ หากเลือก 'ค้างตลอด' ซับจะอยู่จนกว่าจะมีประโยคใหม่เข้ามาแทนที่",
+                tint = TibanColors.AccentMint
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                listOf(3, 5, 8, 12, 0).forEach { sec ->
+                    LiquidGlassSelectablePill(
+                        label = if (sec == 0) "ค้างตลอด" else "$sec วิ",
+                        selected = settings.subHoldSeconds == sec,
+                        onClick = { onUpdate(settings.copy(subHoldSeconds = sec)) }
+                    )
+                }
+            }
             Slider(
-                value = settings.subBgOpacity.toFloat(),
-                onValueChange = { onUpdate(settings.copy(subBgOpacity = it.roundToInt().coerceIn(0, 100))) },
-                valueRange = 0f..100f,
+                value = settings.subHoldSeconds.toFloat(),
+                onValueChange = { onUpdate(settings.copy(subHoldSeconds = it.roundToInt().coerceIn(0, 20))) },
+                valueRange = 0f..20f,
                 colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
             )
         }
 
-        // History Lines
-        Text(
-            text = "จำนวนบรรทัดซับย้อนหลัง: ${settings.subHistoryLimit} บรรทัด",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 13.sp,
-            color = TibanColors.TextSecondary
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(1, 2, 3).forEach { lines ->
-                LiquidGlassSelectablePill(
-                    label = "$lines บรรทัด",
-                    selected = settings.subHistoryLimit == lines,
-                    onClick = { onUpdate(settings.copy(subHistoryLimit = lines)) }
-                )
-            }
-        }
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // Main Subtitle Hold Duration (Seconds)
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "เวลาแสดงซับหลัก: ${if (settings.subHoldSeconds <= 0) "ค้างตลอด (จนกว่ามีประโยคใหม่)" else "${settings.subHoldSeconds} วินาที"}",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 13.sp,
-            color = TibanColors.TextSecondary
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf(3, 5, 8, 12, 0).forEach { sec ->
-                LiquidGlassSelectablePill(
-                    label = if (sec == 0) "ค้างตลอด" else "$sec วิ",
-                    selected = settings.subHoldSeconds == sec,
-                    onClick = { onUpdate(settings.copy(subHoldSeconds = sec)) }
-                )
-            }
-        }
-        Slider(
-            value = settings.subHoldSeconds.toFloat(),
-            onValueChange = { onUpdate(settings.copy(subHoldSeconds = it.roundToInt().coerceIn(0, 20))) },
-            valueRange = 0f..20f,
-            colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
-        )
-
-        // GTA 6 Auto In-Place Overlay Mode vs General Games Manual Left/Right Cards
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "โหมดแปล HUD อัตโนมัติ (เฉพาะ GTA 6 / เกมทั่วไป)",
-            fontFamily = TibanPromptFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = TibanColors.AccentPink
-        )
-        LiquidGlassToggleRow(
-            title = "เปิดแปล HUD / คำแนะนำ / มือถือในเกม",
-            subtitle = "เลือกสลับได้ตลอดระหว่าง โหมด GTA 6 (แปลทับประโยคจริง) หรือ เกมทั่วไป (การ์ดซ้าย–ขวา)",
-            checked = settings.popupZonesMode,
-            onCheckedChange = { onUpdate(settings.copy(popupZonesMode = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "เลือกโหมดเกม (สลับได้ทันที):",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 12.5.sp,
-            color = TibanColors.TextSecondary
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            LiquidGlassSelectablePill(
-                label = "โหมด GTA 6 (แปลทับ)",
-                selected = settings.popupDisplayMode == "IN_PLACE",
-                onClick = { onUpdate(settings.copy(popupDisplayMode = "IN_PLACE", popupZonesMode = true)) },
-                modifier = Modifier.weight(1f)
+        // GROUP 4: In-Place HUD / Custom 1-5 Zones
+        LiquidGlassSettingGroup(
+            title = "โหมดแปลทับ HUD (GTA 6 / กำหนดกรอบเอง)",
+            accentColor = TibanColors.AccentPink,
+            infoDetail = "เลือกสลับได้ตลอดระหว่าง 'โหมด GTA 6 (แปลทับอัตโนมัติ)' ที่ตรวจจับมือถือ คำแนะนำซ้าย แผนที่ และภารกิจให้อัตโนมัติ หรือ 'เกมทั่วไป (กำหนดกรอบ 1–5 กรอบ)' ที่คุณลากกรอบเองได้สูงสุด 5 จุดแล้วแปลทับลงบนข้อความจริงเหมือนโหมด GTA 6"
+        ) {
+            LiquidGlassToggleRow(
+                title = "เปิดแปลทับ HUD / คำแนะนำ / มือถือในเกม",
+                infoDetail = "เปิดระบบแปลทับลงบนข้อความ HUD, ข้อความมือถือ, การ์ดคำแนะนำ, หรือพื้นที่กรอบที่กำหนดเอง แยกจากการแปลซับบทสนทนาหลักด้านล่าง",
+                checked = settings.popupZonesMode,
+                onCheckedChange = { onUpdate(settings.copy(popupZonesMode = it)) }
             )
-            LiquidGlassSelectablePill(
-                label = "เกมทั่วไป (การ์ดซ้าย–ขวา)",
-                selected = settings.popupDisplayMode == "CARDS",
-                onClick = { onUpdate(settings.copy(popupDisplayMode = "CARDS", popupZonesMode = true)) },
-                modifier = Modifier.weight(1f)
-            )
-        }
 
-        if (settings.popupDisplayMode == "IN_PLACE") {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "โหมด GTA 6 (แปลทับแบบ Google Lens): แปะทับพอดีกรอบ ดูดสีพื้นหลังจริงและเอียงตามจอมือถือ — แปลเฉพาะ มือถือที่ถือ / ข้อความขวาล่าง / คำแนะนำซ้าย / การ์ดแผนที่เมื่อชี้จุด (ไม่แปลปุ่มกดและแถบเมนู)",
-                fontFamily = TibanPromptFontFamily,
-                fontSize = 11.5.sp,
-                color = TibanColors.AccentCyan
+            LiquidGlassSectionDivider()
+
+            SettingLabelWithInfo(
+                text = "เลือกโหมดการแปลทับ",
+                infoDetail = "• โหมด GTA 6 (แปลทับอัตโนมัติ): สแกนหามือถือที่ตัวละครถือ คำแนะนำมุมซ้าย การ์ดแผนที่ และภารกิจล่างอัตโนมัติ พร้อมกันปุ่มกดและร้านค้า\n• เกมทั่วไป (กำหนดกรอบ 1–5 กรอบ): ลากกำหนดจุดที่ต้องการแปลเองได้สูงสุด 5 กรอบในหน้ารีโมท แล้วระบบจะแปลทับเนียนๆ ดูดสีพื้นหลังและปรับขนาดฟอนต์ให้พอดีข้อความต้นฉบับอัตโนมัติ",
+                tint = TibanColors.AccentPink
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 LiquidGlassSelectablePill(
-                    label = if (settings.popupLeftEnabled) "ซ้าย: เปิด" else "ซ้าย: ปิด",
-                    selected = settings.popupLeftEnabled,
-                    onClick = { onUpdate(settings.copy(popupLeftEnabled = !settings.popupLeftEnabled)) },
+                    label = "โหมด GTA 6 (อัตโนมัติ)",
+                    selected = settings.popupDisplayMode == "IN_PLACE",
+                    onClick = { onUpdate(settings.copy(popupDisplayMode = "IN_PLACE", popupZonesMode = true)) },
                     modifier = Modifier.weight(1f)
                 )
                 LiquidGlassSelectablePill(
-                    label = if (settings.popupRightEnabled) "มือถือ: เปิด" else "มือถือ: ปิด",
-                    selected = settings.popupRightEnabled,
-                    onClick = { onUpdate(settings.copy(popupRightEnabled = !settings.popupRightEnabled)) },
-                    modifier = Modifier.weight(1f)
-                )
-                LiquidGlassSelectablePill(
-                    label = if (settings.autoHudMissionEnabled) "แผนที่/ภารกิจ: เปิด" else "แผนที่/ภารกิจ: ปิด",
-                    selected = settings.autoHudMissionEnabled,
-                    onClick = { onUpdate(settings.copy(autoHudMissionEnabled = !settings.autoHudMissionEnabled)) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            LiquidGlassSelectablePill(
-                label = "ทดสอบตัวอย่างโหมด GTA 6 บนทีวีสด",
-                selected = false,
-                onClick = { PsBackgroundService.previewInPlaceSample() },
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
-                LiquidGlassSelectablePill(
-                    label = if (settings.popupLeftEnabled) "กล่องซ้าย: เปิด" else "กล่องซ้าย: ปิด",
-                    selected = settings.popupLeftEnabled,
-                    onClick = { onUpdate(settings.copy(popupLeftEnabled = !settings.popupLeftEnabled)) },
-                    modifier = Modifier.weight(1f)
-                )
-                LiquidGlassSelectablePill(
-                    label = if (settings.popupRightEnabled) "กล่องขวา: เปิด" else "กล่องขวา: ปิด",
-                    selected = settings.popupRightEnabled,
-                    onClick = { onUpdate(settings.copy(popupRightEnabled = !settings.popupRightEnabled)) },
+                    label = "เกมทั่วไป (1–5 กรอบ)",
+                    selected = settings.popupDisplayMode == "CARDS",
+                    onClick = { onUpdate(settings.copy(popupDisplayMode = "CARDS", popupZonesMode = true)) },
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "ขนาดฟอนต์กล่องซ้าย: ${settings.popupLeftFontSizeSp} sp",
-                    fontFamily = TibanPromptFontFamily,
-                    fontSize = 12.5.sp,
+            if (settings.popupDisplayMode == "IN_PLACE") {
+                LiquidGlassSectionDivider()
+                SettingLabelWithInfo(
+                    text = "โซนอัตโนมัติในโหมด GTA 6",
+                    infoTitle = "โหมด GTA 6 (แปลทับแบบ Google Lens)",
+                    infoDetail = "ระบบจะแปลทับพอดีกรอบข้อความต้นฉบับ ดูดสีพื้นหลังจริงและเอียงตามจอมือถือที่ตัวละครถือ โดยแปลเฉพาะ มือถือที่ถือ / ข้อความขวาล่าง / คำแนะนำซ้าย / การ์ดแผนที่เมื่อชี้จุด และคัดปุ่มกดกับแถบเมนูร้านค้าออกให้อัตโนมัติ",
                     color = TibanColors.AccentCyan
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     LiquidGlassSelectablePill(
-                        label = "- ลด",
-                        selected = false,
-                        onClick = {
-                            val sz = (settings.popupLeftFontSizeSp - 2).coerceIn(10, 48)
-                            onUpdate(settings.copy(popupLeftFontSizeSp = sz))
-                            PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
-                        }
+                        label = if (settings.popupLeftEnabled) "ซ้าย: เปิด" else "ซ้าย: ปิด",
+                        selected = settings.popupLeftEnabled,
+                        onClick = { onUpdate(settings.copy(popupLeftEnabled = !settings.popupLeftEnabled)) },
+                        modifier = Modifier.weight(1f)
                     )
                     LiquidGlassSelectablePill(
-                        label = "+ เพิ่ม",
-                        selected = false,
-                        onClick = {
-                            val sz = (settings.popupLeftFontSizeSp + 2).coerceIn(10, 48)
-                            onUpdate(settings.copy(popupLeftFontSizeSp = sz))
-                            PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
-                        }
+                        label = if (settings.popupRightEnabled) "มือถือ: เปิด" else "มือถือ: ปิด",
+                        selected = settings.popupRightEnabled,
+                        onClick = { onUpdate(settings.copy(popupRightEnabled = !settings.popupRightEnabled)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    LiquidGlassSelectablePill(
+                        label = if (settings.autoHudMissionEnabled) "แผนที่/ภารกิจ: เปิด" else "แผนที่/ภารกิจ: ปิด",
+                        selected = settings.autoHudMissionEnabled,
+                        onClick = { onUpdate(settings.copy(autoHudMissionEnabled = !settings.autoHudMissionEnabled)) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
-            Slider(
-                value = settings.popupLeftFontSizeSp.toFloat(),
-                onValueChange = { raw ->
-                    val sz = raw.roundToInt().coerceIn(10, 48)
-                    onUpdate(settings.copy(popupLeftFontSizeSp = sz))
-                    PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.LEFT, fontSizeSp = sz)
-                },
-                valueRange = 10f..48f,
-                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
-            )
 
-            Text(
-                text = "ตำแหน่งกล่องซ้าย (ขึ้น–ลง): ${settings.popupLeftVerticalPercent}% (โชว์ตัวอย่างบนทีวีขณะเลื่อน)",
-                fontFamily = TibanPromptFontFamily,
-                fontSize = 12.5.sp,
-                color = TibanColors.AccentCyan
-            )
-            Slider(
-                value = settings.popupLeftVerticalPercent.toFloat(),
-                onValueChange = { raw ->
-                    val pct = raw.roundToInt().coerceIn(0, 100)
-                    onUpdate(settings.copy(popupLeftVerticalPercent = pct))
-                    PsBackgroundService.previewPopupVertical(StreamActivity.PopupSide.LEFT, pct)
-                },
-                valueRange = 0f..100f,
-                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentCyan, activeTrackColor = TibanColors.AccentMint)
-            )
+                LiquidGlassSectionDivider()
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "ขนาดฟอนต์กล่องขวา: ${settings.popupRightFontSizeSp} sp",
-                    fontFamily = TibanPromptFontFamily,
-                    fontSize = 12.5.sp,
-                    color = TibanColors.AccentPink
+                val holdSec = (settings.popupHoldDurationMs / 1000L).toInt().coerceIn(2, 15)
+                SettingLabelWithInfo(
+                    text = "เวลาโชว์คำแนะนำฝั่งซ้าย: $holdSec วินาที",
+                    infoTitle = "เวลาโชว์คำแนะนำฝั่งซ้าย (โหมด GTA 6)",
+                    infoDetail = "ปรับเวลาค้างของข้อความคำแนะนำมุมซ้ายบนได้ตั้งแต่ 2 ถึง 15 วินาที ส่วนข้อความอื่นที่แปลทับ (มือถือ, การ์ดแผนที่, ภารกิจล่าง) จะหายไปทันทีเมื่อไม่เจอข้อความนั้นบนหน้าจอแล้ว เพื่อไม่ให้บังเกม",
+                    color = TibanColors.AccentCyan
                 )
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LiquidGlassSelectablePill(
-                        label = "- ลด",
-                        selected = false,
-                        onClick = {
-                            val sz = (settings.popupRightFontSizeSp - 2).coerceIn(10, 48)
-                            onUpdate(settings.copy(popupRightFontSizeSp = sz))
-                            PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
-                        }
-                    )
-                    LiquidGlassSelectablePill(
-                        label = "+ เพิ่ม",
-                        selected = false,
-                        onClick = {
-                            val sz = (settings.popupRightFontSizeSp + 2).coerceIn(10, 48)
-                            onUpdate(settings.copy(popupRightFontSizeSp = sz))
-                            PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
-                        }
-                    )
+                    listOf(3000L to "3 วิ", 5000L to "5 วิ", 8000L to "8 วิ", 12000L to "12 วิ").forEach { (ms, label) ->
+                        LiquidGlassSelectablePill(
+                            label = label,
+                            selected = settings.popupHoldDurationMs == ms,
+                            onClick = { onUpdate(settings.copy(popupHoldDurationMs = ms)) }
+                        )
+                    }
                 }
-            }
-            Slider(
-                value = settings.popupRightFontSizeSp.toFloat(),
-                onValueChange = { raw ->
-                    val sz = raw.roundToInt().coerceIn(10, 48)
-                    onUpdate(settings.copy(popupRightFontSizeSp = sz))
-                    PsBackgroundService.previewPopupStyle(StreamActivity.PopupSide.RIGHT, fontSizeSp = sz)
-                },
-                valueRange = 10f..48f,
-                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
-            )
+                Slider(
+                    value = holdSec.toFloat(),
+                    onValueChange = { raw ->
+                        val sec = raw.roundToInt().coerceIn(2, 15)
+                        onUpdate(settings.copy(popupHoldDurationMs = sec * 1000L))
+                    },
+                    valueRange = 2f..15f,
+                    steps = 12,
+                    colors = SliderDefaults.colors(
+                        thumbColor = TibanColors.AccentCyan,
+                        activeTrackColor = TibanColors.AccentMint
+                    )
+                )
 
-            Text(
-                text = "ตำแหน่งกล่องขวา (ขึ้น–ลง): ${settings.popupRightVerticalPercent}% (โชว์ตัวอย่างบนทีวีขณะเลื่อน)",
-                fontFamily = TibanPromptFontFamily,
-                fontSize = 12.5.sp,
-                color = TibanColors.AccentPink
-            )
-            Slider(
-                value = settings.popupRightVerticalPercent.toFloat(),
-                onValueChange = { raw ->
-                    val pct = raw.roundToInt().coerceIn(0, 100)
-                    onUpdate(settings.copy(popupRightVerticalPercent = pct))
-                    PsBackgroundService.previewPopupVertical(StreamActivity.PopupSide.RIGHT, pct)
-                },
-                valueRange = 0f..100f,
-                colors = SliderDefaults.colors(thumbColor = TibanColors.AccentPink, activeTrackColor = TibanColors.AccentCyan)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-        val isInPlaceMode = settings.popupDisplayMode == "IN_PLACE"
-        val holdSec = (settings.popupHoldDurationMs / 1000L).toInt().coerceIn(2, 15)
-        Text(
-            text = if (isInPlaceMode) {
-                "เวลาโชว์คำแนะนำฝั่งซ้าย (โหมด GTA 6): $holdSec วินาที"
-            } else {
-                "เวลาค้างกล่องป๊อปอัป: $holdSec วินาที"
-            },
-            fontFamily = TibanPromptFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 12.5.sp,
-            color = if (isInPlaceMode) TibanColors.AccentCyan else TibanColors.TextSecondary
-        )
-        if (isInPlaceMode) {
-            Text(
-                text = "ส่วนอื่นที่แปลทับ (มือถือ / การ์ดแผนที่ / ภารกิจ) จะหายไปทันทีเมื่อไม่เจอข้อความนั้นแล้ว",
-                fontFamily = TibanPromptFontFamily,
-                fontSize = 11.sp,
-                color = TibanColors.TextSecondary
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(3000L to "3 วิ", 5000L to "5 วิ", 8000L to "8 วิ", 12000L to "12 วิ").forEach { (ms, label) ->
+                Spacer(modifier = Modifier.height(4.dp))
                 LiquidGlassSelectablePill(
-                    label = label,
-                    selected = settings.popupHoldDurationMs == ms,
-                    onClick = { onUpdate(settings.copy(popupHoldDurationMs = ms)) }
+                    label = "ทดสอบตัวอย่างโหมด GTA 6 บนทีวีสด",
+                    selected = false,
+                    onClick = { PsBackgroundService.previewInPlaceSample() },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                LiquidGlassSectionDivider()
+
+                // Custom 1..5 In-Place Frames Summary & Remote Editor Launcher
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x2A00E5FF))
+                        .border(1.dp, TibanColors.AccentCyan.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "กรอบแปลทับที่ใช้งานอยู่",
+                                fontFamily = TibanPromptFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                            SettingInfoIconButton(
+                                title = "โหมดกำหนดกรอบแปลทับเอง (1–5 กรอบ)",
+                                detail = "เพิ่มและวางกรอบได้ 1 ถึง 5 จุดบนหน้าจอเกมในหน้ารีโมท ระบบจะแปลทับลงบนข้อความต้นฉบับโดยตรง (คล้ายโหมด GTA 6) พร้อมดูดสีพื้นหลังจริงและปรับขนาดตัวอักษรให้พอดีกรอบต้นฉบับอัตโนมัติ โดยไม่เด้งเป็นกล่องซ้าย-ขวาแยกต่างหาก"
+                            )
+                        }
+                        Text(
+                            text = "แปลทับตรงตำแหน่งจริง • ดูดสีพื้นหลังและขนาดฟอนต์อัตโนมัติ",
+                            fontFamily = TibanPromptFontFamily,
+                            fontSize = 11.sp,
+                            color = TibanColors.TextSecondary,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x4400E5FF))
+                            .border(1.dp, TibanColors.AccentCyan, CircleShape)
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "ใช้ไป ${settings.customZoneCount} / 5 กรอบ",
+                            fontFamily = TibanPromptFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = TibanColors.AccentCyan
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                LiquidGlassButton(
+                    text = "ตั้งค่ากรอบในหน้ารีโมท (ใช้ไป ${settings.customZoneCount} / 5 กรอบ)",
+                    primaryGlow = true,
+                    compact = true,
+                    onClick = onOpenCustomZoneEditor,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
-        if (isInPlaceMode) {
-            Slider(
-                value = holdSec.toFloat(),
-                onValueChange = { raw ->
-                    val sec = raw.roundToInt().coerceIn(2, 15)
-                    onUpdate(settings.copy(popupHoldDurationMs = sec * 1000L))
-                },
-                valueRange = 2f..15f,
-                steps = 12,
-                colors = SliderDefaults.colors(
-                    thumbColor = TibanColors.AccentCyan,
-                    activeTrackColor = TibanColors.AccentMint
-                )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // GROUP 5: Smart Text Filters
+        LiquidGlassSettingGroup(
+            title = "ตัวกรองข้อความอัจฉริยะ",
+            accentColor = TibanColors.AccentCyan,
+            infoDetail = "คัดกรองคำสั้นๆ ปุ่มกด และป้ายฉาก 3D ออกเพื่อลดการแปลมั่วและประหยัดโควต้า AI"
+        ) {
+            LiquidGlassToggleRow(
+                title = "กรองข้อความ UI สั้นๆ / ปุ่มกดในซับหลัก",
+                infoDetail = "คัดกรองข้อความสั้นๆ ที่ไม่ใช่บทสนทนา เช่น ชื่อปุ่มกด ตัวเลข หรือไอคอนเมนู ออกจากกรอบอ่านซับหลัก เพื่อไม่ให้แปลมั่วเวลาเปิดเมนูเกม",
+                checked = settings.filterShortUi,
+                onCheckedChange = { onUpdate(settings.copy(filterShortUi = it)) }
+            )
+            LiquidGlassSectionDivider()
+            LiquidGlassToggleRow(
+                title = "กรองป้ายฉาก 3D และ HUD สั้นๆ (Anti-3D Sign)",
+                infoDetail = "ตรวจสอบความนิ่งของพิกัดข้อความติดต่อกัน 2 เฟรมและเช็กแนวบรรทัด เพื่อป้องกันไม่ให้ระบบไปแปลป้ายถนน ป้ายร้านค้า หรือตัวอักษรตามฉาก 3D ขณะหมุนกล้อง",
+                checked = settings.popupFilterHud,
+                onCheckedChange = { onUpdate(settings.copy(popupFilterHud = it)) }
             )
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-        LiquidGlassToggleRow(
-            title = "กรองข้อความ UI สั้นๆ / ปุ่มกดในซับหลัก",
-            checked = settings.filterShortUi,
-            onCheckedChange = { onUpdate(settings.copy(filterShortUi = it)) }
-        )
-        LiquidGlassToggleRow(
-            title = "กรองป้ายฉาก 3D และ HUD สั้นๆ (Anti-3D Sign)",
-            subtitle = "เช็กพิกัดนิ่ง 2 เฟรมเพื่อกันไม่ให้แปลป้ายถนนหรือป้ายร้านในเกม",
-            checked = settings.popupFilterHud,
-            onCheckedChange = { onUpdate(settings.copy(popupFilterHud = it)) }
-        )
     }
 }
 
@@ -1146,102 +1116,166 @@ private fun VoiceLiveSettingsCard(
     onUpdate: (PreSettingsSnapshot) -> Unit
 ) {
     LiquidGlassCard(accentRimColor = TibanColors.AccentPink) {
-        Text(
-            text = "การออกเสียงพากย์ไทย & เสียงเกม",
-            fontFamily = TibanPromptFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            color = Color.White
-        )
-        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "ตั้งค่าเสียงพากย์ไทย & เสียงเกม",
+                fontFamily = TibanPromptFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            SettingInfoIconButton(
+                title = "ระบบพากย์ไทยอัตโนมัติ (TTS)",
+                detail = "รองรับทั้งเสียงอ่านมาตรฐานบนเครื่อง Android และเสียง AI ธรรมชาติจาก Gemini TTS พร้อมโหมดแยกคิวเสียงไม่ให้บทพูดหลักและข้อความแจ้งเตือนทับกัน",
+                tint = TibanColors.AccentPink
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
 
-        LiquidGlassToggleRow(
-            title = "เปิดเสียงพากย์ไทยอัตโนมัติ (TTS)",
-            checked = settings.ttsVoiceEnabled,
-            onCheckedChange = { onUpdate(settings.copy(ttsVoiceEnabled = it)) }
-        )
-        LiquidGlassToggleRow(
-            title = "ปิดเสียงเกมบนมือถือ (แนะนำเมื่อเล่นบนทีวี)",
-            checked = settings.gameAudioMuted,
-            onCheckedChange = { muted ->
-                onUpdate(settings.copy(gameAudioMuted = muted))
-                PsBackgroundService.setGameAudioMuted(muted)
+        // GROUP 1: Main TTS & Game Audio
+        LiquidGlassSettingGroup(
+            title = "เสียงพากย์ซับหลัก & เสียงเกม",
+            accentColor = TibanColors.AccentPink,
+            infoDetail = "ควบคุมการเปิด-ปิดเสียงพากย์บทสนทนาหลัก การปิดเสียงเกมบนมือถือ และตัวเลือกเสียง AI ธรรมชาติ"
+        ) {
+            LiquidGlassToggleRow(
+                title = "เปิดเสียงพากย์ไทยอัตโนมัติ (TTS)",
+                infoDetail = "อ่านออกเสียงซับไทยบทสนทนาหลักอัตโนมัติทันทีที่แปลเสร็จ ช่วยให้ฟังเนื้อเรื่องได้โดยไม่ต้องละสายตาจากการเล่นเกม",
+                checked = settings.ttsVoiceEnabled,
+                onCheckedChange = { onUpdate(settings.copy(ttsVoiceEnabled = it)) }
+            )
+            LiquidGlassSectionDivider()
+            LiquidGlassToggleRow(
+                title = "ปิดเสียงเกมบนมือถือ",
+                infoDetail = "แนะนำให้เปิดไว้เมื่อเล่นเกมบนทีวี เพื่อป้องกันเสียงเกมจากมือถือดังซ้อนกับเสียงทีวี โดยจะปล่อยให้ดังเฉพาะเสียงพากย์ไทยจากมือถือเท่านั้น",
+                checked = settings.gameAudioMuted,
+                onCheckedChange = { muted ->
+                    onUpdate(settings.copy(gameAudioMuted = muted))
+                    PsBackgroundService.setGameAudioMuted(muted)
+                }
+            )
+            LiquidGlassSectionDivider()
+            LiquidGlassToggleRow(
+                title = "ใช้เสียง AI ธรรมชาติ (Gemini TTS)",
+                infoDetail = "เมื่อใส่คีย์ Gemini API ระบบจะใช้เสียงพากย์ AI ที่ใสและมีอารมณ์สมจริงกว่าเสียงหุ่นยนต์ทั่วไป (หากไม่ได้ใส่คีย์หรือโควต้าหมดจะสลับไปใช้เสียงเครื่อง Android อัตโนมัติ)",
+                checked = settings.geminiTtsEnabled,
+                onCheckedChange = { onUpdate(settings.copy(geminiTtsEnabled = it)) }
+            )
+            LiquidGlassSectionDivider()
+            LiquidGlassToggleRow(
+                title = "ข้ามการอ่านชื่อตัวละครตอนพากย์",
+                infoDetail = "เปิดไว้เพื่อให้เสียงพากย์อ่านเฉพาะบทพูดโดยไม่อ่านชื่อตัวละครนำหน้า เช่น ไม่อ่านคำว่า 'เจสัน:' ช่วยให้ฟังเป็นธรรมชาติเหมือนดูหนังพากย์ไทย (ไม่กระทบการแสดงชื่อตัวละครบนหน้าจอซับ)",
+                checked = settings.skipSpeakerNameInTts,
+                onCheckedChange = { onUpdate(settings.copy(skipSpeakerNameInTts = it)) }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // GROUP 2: Gender, Speed & Queue
+        LiquidGlassSettingGroup(
+            title = "เพศเสียง ความเร็ว & คิวเสียงพูด",
+            accentColor = TibanColors.AccentCyan,
+            infoDetail = "ปรับบุคลิกเสียงพากย์ ความเร็วในการพูด และวิธีจัดการคิวเมื่อตัวละครพูดต่อกันเร็วๆ"
+        ) {
+            SettingLabelWithInfo(
+                text = "เพศเสียงพากย์",
+                infoDetail = "• อัตโนมัติ AI: เลือกเสียงชาย/หญิงตามชื่อตัวละครที่พูดให้อัตโนมัติ\n• หญิง / ชาย: ล็อกใช้เสียงเพศที่เลือกตลอดทั้งเกม"
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("AUTO_AI" to "อัตโนมัติ AI", "FEMALE" to "หญิง", "MALE" to "ชาย").forEach { (mode, label) ->
+                    LiquidGlassSelectablePill(
+                        label = label,
+                        selected = settings.voiceGenderMode == mode,
+                        onClick = { onUpdate(settings.copy(voiceGenderMode = mode)) }
+                    )
+                }
             }
-        )
-        LiquidGlassToggleRow(
-            title = "ใช้เสียง AI ธรรมชาติ (Gemini TTS เมื่อใส่คีย์ Gemini)",
-            checked = settings.geminiTtsEnabled,
-            onCheckedChange = { onUpdate(settings.copy(geminiTtsEnabled = it)) }
-        )
-        LiquidGlassToggleRow(
-            title = "ข้ามการอ่านชื่อตัวละครหน้าประโยค",
-            checked = settings.skipSpeakerNameInTts,
-            onCheckedChange = { onUpdate(settings.copy(skipSpeakerNameInTts = it)) }
-        )
 
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(text = "เพศเสียงพากย์:", fontFamily = TibanPromptFontFamily, fontSize = 13.sp, color = TibanColors.TextSecondary)
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("AUTO_AI" to "อัตโนมัติ AI", "FEMALE" to "หญิง", "MALE" to "ชาย").forEach { (mode, label) ->
-                LiquidGlassSelectablePill(
-                    label = label,
-                    selected = settings.voiceGenderMode == mode,
-                    onClick = { onUpdate(settings.copy(voiceGenderMode = mode)) }
-                )
+            LiquidGlassSectionDivider()
+
+            SettingLabelWithInfo(
+                text = "ความเร็วเสียงพากย์",
+                infoDetail = "ปรับความเร็วในการอ่านพากย์ไทย แนะนำ 1.25x เพื่อให้เสียงอ่านตามจังหวะบทพูดในเกมแอ็กชันได้ทัน"
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(1.0f to "ปกติ 1.0x", 1.25f to "เร็ว 1.25x", 1.55f to "เร็วมาก 1.55x").forEach { (rate, label) ->
+                    LiquidGlassSelectablePill(
+                        label = label,
+                        selected = kotlin.math.abs(settings.speechSpeedRate - rate) < 0.1f,
+                        onClick = { onUpdate(settings.copy(speechSpeedRate = rate)) }
+                    )
+                }
+            }
+
+            LiquidGlassSectionDivider()
+
+            SettingLabelWithInfo(
+                text = "โหมดคิวเสียงพูด",
+                infoDetail = "• อัจฉริยะ (แนะนำ): รอประโยคสั้นให้จบแต่ข้ามประโยคเก่าที่ค้างนานเกินไป\n• รอคิวทั้งหมด: อ่านทุกประโยคเรียงตามลำดับไม่ข้าม\n• ตัดแทรกทันที: หยุดประโยคเก่าทันทีแล้วอ่านประโยคใหม่สุด"
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                listOf("SMART_QUEUE" to "อัจฉริยะ", "QUEUE_ALL" to "รอคิวทั้งหมด", "FLUSH_IMMEDIATE" to "ตัดแทรกทันที").forEach { (mode, label) ->
+                    LiquidGlassSelectablePill(
+                        label = label,
+                        selected = settings.ttsQueueMode == mode,
+                        onClick = { onUpdate(settings.copy(ttsQueueMode = mode)) }
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(text = "ความเร็วเสียงพากย์:", fontFamily = TibanPromptFontFamily, fontSize = 13.sp, color = TibanColors.TextSecondary)
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(1.0f to "ปกติ 1.0x", 1.25f to "เร็ว 1.25x", 1.55f to "เร็วมาก 1.55x").forEach { (rate, label) ->
-                LiquidGlassSelectablePill(
-                    label = label,
-                    selected = kotlin.math.abs(settings.speechSpeedRate - rate) < 0.1f,
-                    onClick = { onUpdate(settings.copy(speechSpeedRate = rate)) }
-                )
-            }
-        }
+        Spacer(modifier = Modifier.height(12.dp))
 
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(text = "โหมดคิวเสียงพูด:", fontFamily = TibanPromptFontFamily, fontSize = 13.sp, color = TibanColors.TextSecondary)
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf("SMART_QUEUE" to "อัจฉริยะ", "QUEUE_ALL" to "รอคิวทั้งหมด", "FLUSH_IMMEDIATE" to "ตัดแทรกทันที").forEach { (mode, label) ->
-                LiquidGlassSelectablePill(
-                    label = label,
-                    selected = settings.ttsQueueMode == mode,
-                    onClick = { onUpdate(settings.copy(ttsQueueMode = mode)) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(text = "เสียงอ่านกล่องป๊อปอัปซ้าย–ขวา:", fontFamily = TibanPromptFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TibanColors.AccentCyan)
-        LiquidGlassToggleRow(
-            title = "อ่านออกเสียงป๊อปอัปซ้าย/ขวา",
-            checked = settings.popupTtsEnabled,
-            onCheckedChange = { onUpdate(settings.copy(popupTtsEnabled = it)) }
-        )
-        LiquidGlassToggleRow(
-            title = "เสียงกระดิ่งแจ้งเตือนก่อนอ่านป๊อปอัป",
-            checked = settings.popupChime,
-            onCheckedChange = { onUpdate(settings.copy(popupChime = it)) }
-        )
-        LiquidGlassToggleRow(
-            title = "แยกเสียงซ้าย–ขวา (Stereo Pan)",
-            checked = settings.popupStereoPan,
-            onCheckedChange = { onUpdate(settings.copy(popupStereoPan = it)) }
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-            listOf("BRIGHT" to "เสียงใส", "NORMAL" to "เสียงปกติ", "DEEP" to "เสียงทุ้ม").forEach { (tone, label) ->
-                LiquidGlassSelectablePill(
-                    label = label,
-                    selected = settings.popupVoiceTone == tone,
-                    onClick = { onUpdate(settings.copy(popupVoiceTone = tone)) }
-                )
+        // GROUP 3: HUD / Overlay TTS
+        LiquidGlassSettingGroup(
+            title = "เสียงอ่านข้อความแปลทับ (HUD / กรอบ)",
+            accentColor = TibanColors.AccentGold,
+            infoDetail = "ปรับแต่งเสียงอ่านสำหรับข้อความคำแนะนำ มือถือในเกม หรือกรอบแปลทับ 1–5 กรอบ"
+        ) {
+            LiquidGlassToggleRow(
+                title = "อ่านออกเสียงข้อความแปลทับ HUD",
+                infoDetail = "เปิดเพื่อให้อ่านออกเสียงข้อความจากคำแนะนำ มือถือในเกม หรือกรอบแปลทับที่กำหนดเอง หากปิดไว้จะแสดงเฉพาะข้อความแปลทับบนหน้าจอ",
+                checked = settings.popupTtsEnabled,
+                onCheckedChange = { onUpdate(settings.copy(popupTtsEnabled = it)) }
+            )
+            LiquidGlassSectionDivider()
+            LiquidGlassToggleRow(
+                title = "เสียงกระดิ่งแจ้งเตือนก่อนอ่าน",
+                infoDetail = "เล่นเสียงกระดิ่งเบาๆ ก่อนเริ่มอ่านข้อความแจ้งเตือนหรือข้อความมือถือ เพื่อแยกความต่างจากบทสนทนาหลัก",
+                checked = settings.popupChime,
+                onCheckedChange = { onUpdate(settings.copy(popupChime = it)) }
+            )
+            LiquidGlassSectionDivider()
+            LiquidGlassToggleRow(
+                title = "แยกเสียงซ้าย–ขวา (Stereo Pan)",
+                infoDetail = "เมื่อใส่หูฟัง ระบบจะแพนเสียงคำแนะนำฝั่งซ้ายออกหูซ้าย และข้อความมือถือฝั่งขวาออกหูขวา",
+                checked = settings.popupStereoPan,
+                onCheckedChange = { onUpdate(settings.copy(popupStereoPan = it)) }
+            )
+            LiquidGlassSectionDivider()
+            SettingLabelWithInfo(
+                text = "โทนเสียงอ่าน HUD",
+                infoDetail = "ปรับระดับความสูงต่ำของโทนเสียงอ่าน HUD ให้ฟังแยกจากเสียงพากย์ตัวละครหลักได้ง่ายขึ้น",
+                tint = TibanColors.AccentGold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("BRIGHT" to "เสียงใส", "NORMAL" to "เสียงปกติ", "DEEP" to "เสียงทุ้ม").forEach { (tone, label) ->
+                    LiquidGlassSelectablePill(
+                        label = label,
+                        selected = settings.popupVoiceTone == tone,
+                        onClick = { onUpdate(settings.copy(popupVoiceTone = tone)) }
+                    )
+                }
             }
         }
     }
@@ -1257,91 +1291,125 @@ private fun AiAndCacheLiveSettingsCard(
     onSelectActiveGame: (String) -> Unit
 ) {
     LiquidGlassCard(accentRimColor = TibanColors.AccentCyan) {
-        Text(
-            text = "ค่าย AI แปลภาษา & คลังซับ 0ms",
-            fontFamily = TibanPromptFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            color = Color.White
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-
-        LiquidGlassToggleRow(
-            title = "เปิดคลังซับออฟไลน์ 0ms",
-            subtitle = "พร้อมใช้ %,d ประโยคในเครื่อง".format(cacheSentenceCount),
-            checked = settings.localCacheEnabled,
-            onCheckedChange = { onUpdate(settings.copy(localCacheEnabled = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(text = "หมวดเกมที่ใช้งาน:", fontFamily = TibanPromptFontFamily, fontSize = 13.sp, color = TibanColors.TextSecondary)
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            LiquidGlassSelectablePill(
-                label = "ทุกเกม",
-                selected = activeGameId == TranslationCacheDb.ALL_GAMES_ID,
-                onClick = { onSelectActiveGame(TranslationCacheDb.ALL_GAMES_ID) }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "ตั้งค่า AI แปลภาษา & คลังซับ 0ms",
+                fontFamily = TibanPromptFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
             )
-            gameCategories.forEach { cat ->
+            SettingInfoIconButton(
+                title = "การทำงานร่วมกันระหว่างคลังซับ 0ms และ AI",
+                detail = "ระบบจะค้นหาประโยคจากคลังซับออฟไลน์ในเครื่องก่อน (เร็ว 0ms ฟรี ไม่เสียโควต้า) หากเป็นประโยคใหม่ที่ยังไม่มีในคลังจึงจะส่งไปให้ค่าย AI ที่คุณเลือกแปลและบันทึกเก็บลงคลังอัตโนมัติ"
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // GROUP 1: Offline Cache & Game Category
+        LiquidGlassSettingGroup(
+            title = "คลังซับออฟไลน์ 0ms & หมวดเกม",
+            accentColor = TibanColors.AccentMint,
+            infoDetail = "ฐานข้อมูลซับแปลล่วงหน้าในเครื่อง (รวม GTA 6 รีมาสเตอร์ AI กว่า 40,000 ประโยค) ช่วยให้ซับขึ้นทันที 0ms และแปลได้แม่นยำตรงเนื้อเรื่อง"
+        ) {
+            LiquidGlassToggleRow(
+                title = "เปิดคลังซับออฟไลน์ 0ms (%,d ประโยค)".format(cacheSentenceCount),
+                infoDetail = "ค้นหาคำแปลจากฐานข้อมูลในเครื่องก่อนส่งไปหา AI ช่วยให้ซับขึ้นทันทีแบบ 0ms แม่นยำเป็นธรรมชาติ และประหยัดโควต้า API Key ได้อย่างมาก",
+                checked = settings.localCacheEnabled,
+                onCheckedChange = { onUpdate(settings.copy(localCacheEnabled = it)) }
+            )
+
+            LiquidGlassSectionDivider()
+
+            SettingLabelWithInfo(
+                text = "หมวดเกมที่ใช้งาน",
+                infoDetail = "เลือกหมวดเกมที่กำลังเล่นเพื่อให้ค้นหาซับจากคลังของเกมนั้นโดยเฉพาะ หรือเลือก 'ทุกเกม' เพื่อค้นหาจากทุกคลังพร้อมกัน",
+                tint = TibanColors.AccentMint
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 LiquidGlassSelectablePill(
-                    label = cat.gameName,
-                    selected = activeGameId == cat.gameId,
-                    onClick = { onSelectActiveGame(cat.gameId) }
+                    label = "ทุกเกม",
+                    selected = activeGameId == TranslationCacheDb.ALL_GAMES_ID,
+                    onClick = { onSelectActiveGame(TranslationCacheDb.ALL_GAMES_ID) }
                 )
+                gameCategories.forEach { cat ->
+                    LiquidGlassSelectablePill(
+                        label = cat.gameName,
+                        selected = activeGameId == cat.gameId,
+                        onClick = { onSelectActiveGame(cat.gameId) }
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(text = "ค่าย AI แปลภาษา:", fontFamily = TibanPromptFontFamily, fontSize = 13.sp, color = TibanColors.TextSecondary)
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            StreamActivity.TranslationProvider.values().forEach { prov ->
-                LiquidGlassSelectablePill(
-                    label = prov.displayName,
-                    selected = settings.activeProvider == prov,
-                    onClick = { onUpdate(settings.copy(activeProvider = prov)) }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // GROUP 2: AI Provider & API Key
+        LiquidGlassSettingGroup(
+            title = "ค่าย AI แปลภาษา & API Key",
+            accentColor = TibanColors.AccentCyan,
+            infoDetail = "เลือกค่าย AI สำหรับแปลประโยคใหม่ที่ยังไม่มีในคลัง: Google Free ใช้งานได้ทันทีไม่ต้องใส่คีย์ ส่วน Gemini / Groq / Cerebras / OpenAI / OpenRouter แปลเป็นธรรมชาติระดับหนังและเข้าใจคำสแลงเกมได้ดีกว่า"
+        ) {
+            SettingLabelWithInfo(
+                text = "เลือกค่าย AI ที่ใช้งาน",
+                infoDetail = "แตะเลือกค่าย AI ที่ต้องการ (รองรับ 7 ค่าย) สำหรับค่ายที่ต้องใช้ API Key ให้กรอกคีย์และชื่อโมเดลด้านล่าง ระบบจะบันทึกให้อัตโนมัติ"
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                StreamActivity.TranslationProvider.values().forEach { prov ->
+                    LiquidGlassSelectablePill(
+                        label = prov.displayName,
+                        selected = settings.activeProvider == prov,
+                        onClick = { onUpdate(settings.copy(activeProvider = prov)) }
+                    )
+                }
+            }
+
+            val selectedProv = settings.activeProvider
+            if (selectedProv != StreamActivity.TranslationProvider.GOOGLE_FREE) {
+                LiquidGlassSectionDivider()
+                OutlinedTextField(
+                    value = settings.providerKeys[selectedProv] ?: "",
+                    onValueChange = { newKey ->
+                        val next = settings.providerKeys.toMutableMap()
+                        next[selectedProv] = newKey
+                        onUpdate(settings.copy(providerKeys = next))
+                    },
+                    label = { Text(selectedProv.keyLabel, fontFamily = TibanPromptFontFamily, color = Color.White) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = TibanColors.AccentCyan,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = settings.providerModels[selectedProv] ?: selectedProv.defaultModel,
+                    onValueChange = { newModel ->
+                        val next = settings.providerModels.toMutableMap()
+                        next[selectedProv] = newModel
+                        onUpdate(settings.copy(providerModels = next))
+                    },
+                    label = { Text("ชื่อโมเดล AI", fontFamily = TibanPromptFontFamily, color = Color.White) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = TibanColors.AccentCyan,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-        }
-
-        val selectedProv = settings.activeProvider
-        if (selectedProv != StreamActivity.TranslationProvider.GOOGLE_FREE) {
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
-                value = settings.providerKeys[selectedProv] ?: "",
-                onValueChange = { newKey ->
-                    val next = settings.providerKeys.toMutableMap()
-                    next[selectedProv] = newKey
-                    onUpdate(settings.copy(providerKeys = next))
-                },
-                label = { Text(selectedProv.keyLabel, fontFamily = TibanPromptFontFamily, color = Color.White) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = TibanColors.AccentCyan,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = settings.providerModels[selectedProv] ?: selectedProv.defaultModel,
-                onValueChange = { newModel ->
-                    val next = settings.providerModels.toMutableMap()
-                    next[selectedProv] = newModel
-                    onUpdate(settings.copy(providerModels = next))
-                },
-                label = { Text("ชื่อโมเดล AI", fontFamily = TibanPromptFontFamily, color = Color.White) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = TibanColors.AccentCyan,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }
@@ -1355,156 +1423,166 @@ private fun SystemAndBgSettingsCard(
     onRequestIgnoreBatteryOpt: () -> Unit
 ) {
     LiquidGlassCard(accentRimColor = TibanColors.AccentMint) {
-        Text(
-            text = "โหมดเบื้องหลัง, ซิงก์ทีวี & คุณภาพสตรีม PS",
-            fontFamily = TibanPromptFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            color = Color.White
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-
-        LiquidGlassToggleRow(
-            title = "ส่งซับลอยขึ้นทีวีอัตโนมัติ (พอร์ต 8791)",
-            subtitle = if (bgState.overlay.connectedTvName != null) {
-                "เชื่อมต่ออยู่: ${bgState.overlay.connectedTvName} (IP: ${bgState.overlay.localIp})"
-            } else {
-                "เปิดแอป SUMSUB TV บนทีวี Samsung / Android TV (IP: ${bgState.overlay.localIp})"
-            },
-            checked = settings.tvCastOverlayEnabled,
-            onCheckedChange = { onUpdate(settings.copy(tvCastOverlayEnabled = it)) }
-        )
-
-        LiquidGlassToggleRow(
-            title = "ปิดเสียงเกมบนมือถืออัตโนมัติเมื่อเชื่อมเบื้องหลัง",
-            subtitle = "กันเสียงเกมตีกับแอปอื่นเวลาพับจอไปเล่น LINE / YouTube / TikTok",
-            checked = settings.autoMuteBgGameAudio,
-            onCheckedChange = { onUpdate(settings.copy(autoMuteBgGameAudio = it)) }
-        )
-
-        LiquidGlassToggleRow(
-            title = "แสดงปุ่มจอยสัมผัสเมื่อเข้าหน้าสตรีมรีโมท",
-            checked = settings.onScreenControls,
-            onCheckedChange = { onUpdate(settings.copy(onScreenControls = it)) }
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (isIgnoringBatteryOpt) Color(0x3328FFA5) else Color(0x33FFB86C))
-                .border(
-                    1.dp,
-                    if (isIgnoringBatteryOpt) TibanColors.AccentMint.copy(alpha = 0.6f) else TibanColors.AccentGold.copy(alpha = 0.7f),
-                    RoundedCornerShape(14.dp)
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Icon(
-                    Icons.Rounded.BatteryChargingFull,
-                    contentDescription = null,
-                    tint = if (isIgnoringBatteryOpt) TibanColors.AccentMint else TibanColors.AccentGold,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = if (isIgnoringBatteryOpt) "ปลดล็อกแบตเบื้องหลังแล้ว" else "แนะนำ: ปลดล็อกแบตเบื้องหลัง",
-                        fontFamily = TibanPromptFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = Color.White
+            Text(
+                text = "โหมดเบื้องหลัง, ซิงก์ทีวี & คุณภาพสตรีม",
+                fontFamily = TibanPromptFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            SettingInfoIconButton(
+                title = "โหมดเบื้องหลัง & การซิงก์ทีวี",
+                detail = "จัดการการส่งซับลอยขึ้นทีวีผ่าน Wi-Fi วงเดียวกัน การทำงานเมื่อล็อกหน้าจอมือถือ และความละเอียดสตรีมจาก PlayStation",
+                tint = TibanColors.AccentMint
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // GROUP 1: TV Sync & Background Mode
+        LiquidGlassSettingGroup(
+            title = "ซิงก์ทีวี & การทำงานเบื้องหลัง",
+            accentColor = TibanColors.AccentMint,
+            infoDetail = "เชื่อมต่อกับแอป SUMSUB TV บน Samsung TV หรือ Android TV (พอร์ต 8791) และควบคุมเสียงเกมเมื่อพับหน้าจอ"
+        ) {
+            LiquidGlassToggleRow(
+                title = "ส่งซับลอยขึ้นทีวีอัตโนมัติ (พอร์ต 8791)",
+                subtitle = if (bgState.overlay.connectedTvName != null) {
+                    "เชื่อมต่ออยู่: ${bgState.overlay.connectedTvName} (${bgState.overlay.localIp})"
+                } else {
+                    "IP มือถือ: ${bgState.overlay.localIp}"
+                },
+                infoDetail = "เปิดเซิร์ฟเวอร์ในวง Wi-Fi เดียวกันเพื่อให้แอป SUMSUB TV บนทีวี Samsung หรือ Android TV ดึงซับหลักและคำแปลทับไปลอยบนหน้าจอทีวีแบบเรียลไทม์",
+                checked = settings.tvCastOverlayEnabled,
+                onCheckedChange = { onUpdate(settings.copy(tvCastOverlayEnabled = it)) }
+            )
+
+            LiquidGlassSectionDivider()
+
+            LiquidGlassToggleRow(
+                title = "ปิดเสียงเกมอัตโนมัติเมื่อเชื่อมเบื้องหลัง",
+                infoDetail = "ปิดเสียงเกมบนมือถือโดยอัตโนมัติเมื่อเชื่อมต่อแบบเบื้องหลัง เพื่อป้องกันเสียงเกมตีกับแอปอื่นเวลาพับหน้าจอไปเล่น LINE, YouTube หรือ TikTok",
+                checked = settings.autoMuteBgGameAudio,
+                onCheckedChange = { onUpdate(settings.copy(autoMuteBgGameAudio = it)) }
+            )
+
+            LiquidGlassSectionDivider()
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isIgnoringBatteryOpt) Color(0x3328FFA5) else Color(0x33FFB86C))
+                    .border(
+                        1.dp,
+                        if (isIgnoringBatteryOpt) TibanColors.AccentMint.copy(alpha = 0.6f) else TibanColors.AccentGold.copy(alpha = 0.7f),
+                        RoundedCornerShape(14.dp)
                     )
-                    Text(
-                        text = if (isIgnoringBatteryOpt) "ล็อกหน้าจอมือถือวางไว้ข้างทีวีได้ไม่หลุด" else "กดอนุญาตเพื่อกัน Android ตัดเน็ตเวลาล็อกจอนาน",
-                        fontFamily = TibanPromptFontFamily,
-                        fontSize = 11.sp,
-                        color = TibanColors.TextSecondary
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        Icons.Rounded.BatteryChargingFull,
+                        contentDescription = null,
+                        tint = if (isIgnoringBatteryOpt) TibanColors.AccentMint else TibanColors.AccentGold,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (isIgnoringBatteryOpt) "ปลดล็อกแบตเบื้องหลังแล้ว" else "ปลดล็อกแบตเบื้องหลัง",
+                            fontFamily = TibanPromptFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        SettingInfoIconButton(
+                            title = "การปลดล็อกประหยัดพลังงานเบื้องหลัง",
+                            detail = "แนะนำให้อนุญาตเพื่อป้องกันระบบ Android ตัดการเชื่อมต่อ Wi-Fi หรือหยุดการทำงานของซับแปลอัตโนมัติเมื่อล็อกหน้าจอมือถือวางไว้ข้างทีวีเป็นเวลานาน",
+                            tint = if (isIgnoringBatteryOpt) TibanColors.AccentMint else TibanColors.AccentGold
+                        )
+                    }
+                }
+                if (!isIgnoringBatteryOpt) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    LiquidGlassSelectablePill(
+                        label = "อนุญาต",
+                        selected = true,
+                        onClick = onRequestIgnoreBatteryOpt
                     )
                 }
             }
-            if (!isIgnoringBatteryOpt) {
-                Spacer(modifier = Modifier.width(8.dp))
-                LiquidGlassSelectablePill(
-                    label = "อนุญาต",
-                    selected = true,
-                    onClick = onRequestIgnoreBatteryOpt
-                )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // GROUP 2: Performance Profile
+        LiquidGlassSettingGroup(
+            title = "โปรไฟล์ประสิทธิภาพเครื่อง",
+            accentColor = TibanColors.AccentCyan,
+            infoDetail = "• อัตโนมัติ: ปรับเป็นโหมดประหยัดเครื่องให้อัตโนมัติบนเครื่อง RAM ≤ 4GB\n• ประหยัดเครื่อง (A14): จับภาพ 720p ทุก 0.6 วิ ข้ามเฟรมนิ่ง และปิดอนิเมชันพื้นหลัง 60fps เพื่อลดความร้อนและอาการกระตุก\n• สมดุล: จับภาพ 720p ทุก 0.45 วิ\n• เร็วสุด (เรือธง): จับภาพ 1080p ทุก 0.35 วิ เหมาะกับชิปเรือธง"
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                listOf(
+                    "AUTO" to "อัตโนมัติ",
+                    "LITE" to "ประหยัดเครื่อง (A14)",
+                    "BALANCED" to "สมดุล",
+                    "FLAGSHIP" to "เร็วสุด (เรือธง)"
+                ).forEach { (prof, label) ->
+                    LiquidGlassSelectablePill(
+                        label = label,
+                        selected = settings.performanceProfile == prof,
+                        onClick = { onUpdate(settings.copy(performanceProfile = prof)) }
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "โปรไฟล์ประสิทธิภาพเครื่อง (แก้กระตุกสำหรับรุ่นเริ่มต้น เช่น Galaxy A14):",
-            fontFamily = TibanPromptFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            color = TibanColors.AccentCyan
-        )
-        Spacer(modifier = Modifier.height(5.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf(
-                "AUTO" to "อัตโนมัติ",
-                "LITE" to "ประหยัดเครื่อง (A14)",
-                "BALANCED" to "สมดุล",
-                "FLAGSHIP" to "เร็วสุด (เรือธง)"
-            ).forEach { (prof, label) ->
-                LiquidGlassSelectablePill(
-                    label = label,
-                    selected = settings.performanceProfile == prof,
-                    onClick = { onUpdate(settings.copy(performanceProfile = prof)) }
-                )
-            }
-        }
-        Text(
-            text = when (settings.performanceProfile) {
-                "LITE" -> "ประหยัดเครื่อง: จับภาพ 720p ทุก 0.6 วิ • ข้ามเฟรมนิ่ง • ปิดอนิเมชันพื้นหลัง 60fps"
-                "FLAGSHIP" -> "เร็วสุด: จับภาพ 1080p ทุก 0.35 วิ • เหมาะกับชิปเรือธง (S24/S25/S26)"
-                "BALANCED" -> "สมดุล: จับภาพ 720p ทุก 0.45 วิ • ข้ามเฟรมนิ่งอัตโนมัติ"
-                else -> "อัตโนมัติ: ปรับเป็นโหมดประหยัดเครื่องให้อัตโนมัติบนเครื่อง RAM ≤ 4GB"
-            },
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 11.sp,
-            color = TibanColors.TextMuted,
-            modifier = Modifier.padding(top = 4.dp)
-        )
+        Spacer(modifier = Modifier.height(12.dp))
 
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "คุณภาพสตรีม PS5 / PS4 (แนะนำ 540p หรือ 720p @ 30 FPS เพื่อประหยัดแบต):",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 12.5.sp,
-            color = TibanColors.TextSecondary
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            Preferences.Resolution.values().forEach { res ->
-                LiquidGlassSelectablePill(
-                    label = res.value,
-                    selected = settings.resolution == res,
-                    onClick = { onUpdate(settings.copy(resolution = res)) }
-                )
+        // GROUP 3: PS Stream Quality
+        LiquidGlassSettingGroup(
+            title = "คุณภาพสตรีม PS5 / PS4",
+            accentColor = TibanColors.AccentGold,
+            infoDetail = "กำหนดความละเอียด เฟรมเรต และโคเดกของภาพที่ดึงมาจาก PlayStation เพื่อใช้อ่านซับ แนะนำ 720p @ 30 FPS (H.265) เพื่อประหยัดแบตและลดความร้อนในโหมดเบื้องหลัง"
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                Preferences.Resolution.values().forEach { res ->
+                    LiquidGlassSelectablePill(
+                        label = res.value,
+                        selected = settings.resolution == res,
+                        onClick = { onUpdate(settings.copy(resolution = res)) }
+                    )
+                }
             }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            Preferences.FPS.values().forEach { fpsItem ->
-                LiquidGlassSelectablePill(
-                    label = "${fpsItem.value} FPS",
-                    selected = settings.fps == fpsItem,
-                    onClick = { onUpdate(settings.copy(fps = fpsItem)) }
-                )
-            }
-            Preferences.Codec.values().forEach { cItem ->
-                LiquidGlassSelectablePill(
-                    label = cItem.value.uppercase(),
-                    selected = settings.codec == cItem,
-                    onClick = { onUpdate(settings.copy(codec = cItem)) }
-                )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                Preferences.FPS.values().forEach { fpsItem ->
+                    LiquidGlassSelectablePill(
+                        label = "${fpsItem.value} FPS",
+                        selected = settings.fps == fpsItem,
+                        onClick = { onUpdate(settings.copy(fps = fpsItem)) }
+                    )
+                }
+                Preferences.Codec.values().forEach { cItem ->
+                    LiquidGlassSelectablePill(
+                        label = cItem.value.uppercase(),
+                        selected = settings.codec == cItem,
+                        onClick = { onUpdate(settings.copy(codec = cItem)) }
+                    )
+                }
             }
         }
     }

@@ -562,6 +562,133 @@
         </FrameLayout>
     </FrameLayout>
 
+    <!-- Multi-Zone Custom In-Place Frame Editor Overlay (1..5 Draggable & Resizable Frames) -->
+    <FrameLayout
+        android:id="@+id/customZoneEditorOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:background="#55000000"
+        android:elevation="13dp"
+        android:clickable="true"
+        android:focusable="true">
+
+        <!-- Interactive Canvas aligned 1:1 with screen for 1..5 frames -->
+        <FrameLayout
+            android:id="@+id/customZoneCanvas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"/>
+
+        <!-- Top Control Bar for Multi-Zone Editor -->
+        <LinearLayout
+            android:id="@+id/customZoneTopBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:orientation="horizontal"
+            android:background="#EE0E1320"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/tvCustomZoneEditorCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_stream_back_pill"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:paddingTop="5dp"
+                android:paddingBottom="5dp"
+                android:text="ใช้ไป 2 / 5 กรอบ"
+                android:textColor="#00E5FF"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:fontFamily="@font/gta_prompt_semibold"/>
+
+            <TextView
+                android:id="@+id/tvCustomZoneEditorHint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="8dp"
+                android:text="แตะเพื่อเลือก • ลากย้าย • ลากมุมขวาล่างปรับขนาด"
+                android:textColor="#D0D8E8"
+                android:textSize="11.5sp"
+                android:singleLine="true"
+                android:ellipsize="end"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAddCustomZone"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="+ เพิ่มกรอบ"
+                android:textColor="#00E5FF"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                app:strokeColor="#00E5FF"
+                app:strokeWidth="1.2dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDeleteCustomZone"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:layout_marginStart="6dp"
+                android:text="ลบกรอบ"
+                android:textColor="#FF7A99"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                app:strokeColor="#FF7A99"
+                app:strokeWidth="1.2dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnResetCustomZones"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:layout_marginStart="4dp"
+                android:text="รีเซ็ต"
+                android:textColor="#90CAF9"
+                android:textSize="11.5sp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSaveCustomZones"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:layout_marginStart="6dp"
+                android:text="บันทึกและออก"
+                android:textColor="#FFFFFF"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                app:backgroundTint="#2E7D32"/>
+        </LinearLayout>
+    </FrameLayout>
+
     <!-- Persistent Floating Blue Crop Box (Draggable & Resizable live on screen) -->
     <FrameLayout
         android:id="@+id/floatingNoteCropBox"
@@ -886,6 +1013,35 @@
             android:text="ย้อนกลับ"
             android:textColor="#FFFFFF"
             android:textSize="12sp"
+            android:textStyle="bold"
+            android:fontFamily="@font/gta_prompt_semibold"/>
+    </LinearLayout>
+
+    <!-- Floating Custom Zones Status Pill (shows active 1..5 frame count & opens Multi-Zone Editor) -->
+    <LinearLayout
+        android:id="@+id/btnCustomZoneStatusPill"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:layout_gravity="top|start"
+        android:layout_marginTop="14dp"
+        android:layout_marginStart="112dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_stream_back_pill"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:elevation="10dp"
+        android:visibility="gone"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:id="@+id/tvCustomZoneStatusPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="กรอบแปลทับ: ใช้ไป 2 / 5 กรอบ (แตะตั้งค่า)"
+            android:textColor="#00E5FF"
+            android:textSize="11.5sp"
             android:textStyle="bold"
             android:fontFamily="@font/gta_prompt_semibold"/>
     </LinearLayout>
@@ -2856,7 +3012,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="เกมทั่วไป (การ์ดซ้าย–ขวา)"
+                            android:text="เกมทั่วไป (1–5 กรอบ)"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:textColor="@color/toggle_btn_text_color"
@@ -2922,10 +3078,24 @@
                             android:checked="true"
                             android:layout_marginBottom="6dp"/>
 
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnOpenCustomZoneEditor"
+                            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="ตั้งค่ากรอบแปลทับ (ใช้ไป 2 / 5 กรอบ)"
+                            android:textColor="#00E5FF"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            app:strokeColor="#00E5FF"
+                            app:strokeWidth="1.5dp"
+                            android:layout_marginBottom="6dp"/>
+
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
+                            android:visibility="gone"
                             android:layout_marginBottom="6dp">
 
                             <com.google.android.material.button.MaterialButton
@@ -2953,6 +3123,14 @@
                                 android:textStyle="bold"
                                 app:strokeColor="#00E5FF"/>
                         </LinearLayout>
+
+                        <!-- Retired legacy Left/Right card sliders (custom 1-5 frames now render in-place automatically) -->
+                        <LinearLayout
+                            android:id="@+id/legacyPopupCardSliders"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone">
 
                         <!-- Left Popup Font Size Control (10..48 sp) -->
                         <LinearLayout
@@ -3105,6 +3283,7 @@
                             android:progressTint="#3EF0D8"
                             android:thumbTint="#FF5AA5"
                             android:layout_marginBottom="8dp"/>
+                        </LinearLayout>
 
                         <com.google.android.material.switchmaterial.SwitchMaterial
                             android:id="@+id/switchFilterPopupHud"

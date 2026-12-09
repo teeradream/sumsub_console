@@ -112,12 +112,14 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     var currentSubVerticalPercent = 15
     var currentSubBgOpacity = 80
     var isSubtitleBgEnabled = true
+    var showSpeakerNameInSub = true
     var maxHistoryLines = 3
     var mainSubHoldSeconds = 10
     var isFilterShortTextEnabled = true
 
     var isPopupZonesMode = false
-    var popupDisplayMode = "IN_PLACE" // "IN_PLACE" (Auto-HUD overlay on original text) | "CARDS" (Manual Left/Right cards)
+    var popupDisplayMode = "IN_PLACE" // "IN_PLACE" (GTA 6 Auto-HUD) | "CARDS" (Custom 1-5 In-Place Frames)
+    var customInPlaceZones: List<CustomInPlaceZone> = emptyList()
     var isAutoHudMissionEnabled = true
     var isPopupLeftEnabled = true
     var isPopupRightEnabled = true
@@ -357,24 +359,27 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         currentSubVerticalPercent = cropPrefs.getInt("sub_vertical_percent", defaultVert).coerceIn(0, 100)
         currentSubBgOpacity = cropPrefs.getInt("sub_bg_opacity", 80).coerceIn(0, 100)
         isSubtitleBgEnabled = cropPrefs.getBoolean("sub_bg_enabled", true)
+        showSpeakerNameInSub = cropPrefs.getBoolean("show_speaker_name_in_sub", true)
         maxHistoryLines = cropPrefs.getInt("sub_history_limit", 3).coerceIn(1, 3)
         mainSubHoldSeconds = cropPrefs.getInt("sub_hold_seconds", 10).coerceIn(0, 20)
         isFilterShortTextEnabled = cropPrefs.getBoolean("filter_short_ui", true)
 
+        val prevPopupMode = popupDisplayMode
         isPopupZonesMode = cropPrefs.getBoolean("popup_zones_mode", false)
         popupDisplayMode = cropPrefs.getString("popup_display_mode", "IN_PLACE")
             ?.takeIf { it == "IN_PLACE" || it == "CARDS" } ?: "IN_PLACE"
+        customInPlaceZones = CustomZoneStore.loadZones(cropPrefs)
         isAutoHudMissionEnabled = cropPrefs.getBoolean("auto_hud_mission_enabled", true)
         isPopupLeftEnabled = cropPrefs.getBoolean("popup_left_enabled", true)
         isPopupRightEnabled = cropPrefs.getBoolean("popup_right_enabled", true)
-        if (!isPopupZonesMode || popupDisplayMode != "IN_PLACE") {
+        if (!isPopupZonesMode || prevPopupMode != popupDisplayMode) {
             activeInPlaceEntries.clear()
             pendingAutoHudCandidates.clear()
+            lastHudFingerprint = null
         }
-        if (!isPopupZonesMode || popupDisplayMode != "CARDS") {
-            isPopupLeftVisible = false
-            isPopupRightVisible = false
-        }
+        // Legacy floating popup cards are retired: custom 1-5 frames render In-Place!
+        isPopupLeftVisible = false
+        isPopupRightVisible = false
         isFilterPopupHudEnabled = cropPrefs.getBoolean("popup_filter_hud", true)
         popupHoldDurationMs = cropPrefs.getLong("popup_hold_duration_ms", 5000L).coerceIn(2000L, 15000L)
         popupLeftVerticalPercent = cropPrefs.getInt("popup_left_vertical_percent", 8).coerceIn(0, 100)
@@ -660,28 +665,29 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     }
 
     fun publishStateAndSyncTv(skipTvPush: Boolean = false) {
-        val effectiveSubs = if (previewMainSubText != null && subtitleHistory.isEmpty()) {
+        val rawSubs = if (previewMainSubText != null && subtitleHistory.isEmpty()) {
             listOf(StreamActivity.SubtitleHistoryItem("Preview", previewMainSubText!!))
         } else {
             subtitleHistory.toList()
         }
-
-        val isCardsMode = isPopupZonesMode && popupDisplayMode == "CARDS"
-        val isInPlaceMode = isPopupZonesMode && popupDisplayMode == "IN_PLACE"
-
-        val effectiveLeftText = when {
-            previewPopupLeftText != null -> previewPopupLeftText!!
-            isCardsMode && isPopupLeftEnabled && isPopupLeftVisible && lastPopupLeftThai.isNotEmpty() -> lastPopupLeftThai
-            else -> ""
+        val effectiveSubs = if (showSpeakerNameInSub) {
+            rawSubs
+        } else {
+            rawSubs.map { item ->
+                StreamActivity.SubtitleHistoryItem(
+                    english = stripSpeakerPrefix(item.english),
+                    thai = stripSpeakerPrefix(item.thai)
+                )
+            }
         }
-        val effectiveRightText = when {
-            previewPopupRightText != null -> previewPopupRightText!!
-            isCardsMode && isPopupRightEnabled && isPopupRightVisible && lastPopupRightThai.isNotEmpty() -> lastPopupRightThai
-            else -> ""
-        }
+
+        val isInPlacePipelineActive = isPopupZonesMode && (popupDisplayMode == "IN_PLACE" || popupDisplayMode == "CARDS")
+
+        val effectiveLeftText = if (previewPopupLeftText != null) previewPopupLeftText!! else ""
+        val effectiveRightText = if (previewPopupRightText != null) previewPopupRightText!! else ""
         val effectiveInPlaceBlocks = when {
             previewInPlaceBlocks != null -> previewInPlaceBlocks!!
-            isInPlaceMode -> activeInPlaceEntries.map { it.block }
+            isInPlacePipelineActive -> activeInPlaceEntries.map { it.block }
             else -> emptyList()
         }
         val (rightSender, rightBody) = if (effectiveRightText.isNotEmpty()) {
@@ -824,6 +830,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         var leftPopupBmp: Bitmap? = null
         var rightPopupBmp: Bitmap? = null
         var autoHudBmp: Bitmap? = null
+        var customZonesBmp: Bitmap? = null
         try {
             val w = capturedBitmap.width
             val h = capturedBitmap.height
@@ -855,7 +862,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             // - BOTTOM_MISSION (transparent gold text over moving 3D scene): never false-deleted by 3D motion;
             //   vanishes cleanly via OCR (~0.65s) as soon as the mission text disappears.
             // - LEFT tutorial boxes: hold cleanly for user-configured popupHoldDurationMs (2..15s) even after the game fades them out!
-            if (isAutoHudInPlace && activeInPlaceEntries.isNotEmpty()) {
+            if ((isAutoHudInPlace || isManualPopupCards) && activeInPlaceEntries.isNotEmpty()) {
                 val vanishedIds = mutableListOf<String>()
                 var forceHudRescan = false
                 for (entry in activeInPlaceEntries) {
@@ -868,8 +875,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val curBoxFp = computeRegionLumaFingerprint(capturedBitmap, bx, by, bw, bh)
                     val boxDiff = if (fp != null) meanLumaDiff(fp, curBoxFp) else 0f
 
-                    when (blk.zone) {
-                        "LEFT" -> {
+                    when {
+                        blk.zone == "LEFT" -> {
                             // Left tutorial: refresh while still visually present; expire strictly after user's popupHoldDurationMs
                             if (fp != null && boxDiff < 11.5f) {
                                 entry.lastSeenMs = now
@@ -878,16 +885,25 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                                 vanishedIds.add(blk.id)
                             }
                         }
-                        "BOTTOM_MISSION" -> {
+                        blk.zone == "BOTTOM_MISSION" -> {
                             // Mission text sits over moving 3D background: trigger OCR check on big change, don't blink on camera motion
                             if (fp != null && boxDiff >= 18.0f) {
                                 forceHudRescan = true
                             }
                         }
-                        "PHONE" -> {
+                        blk.zone == "PHONE" -> {
                             // Held phone sways slightly with character's hand!
                             // NEVER delete directly on pixel-diff (prevents flicker!); only trigger immediate OCR check
                             if (fp != null && boxDiff >= 9.0f) {
+                                forceHudRescan = true
+                            } else if (fp != null) {
+                                entry.lastSeenMs = now
+                                entry.missedScans = 0
+                            }
+                        }
+                        blk.zone.startsWith("CUSTOM_") -> {
+                            // User-defined custom in-place zone (1..5 frames): stay rock-solid while unchanged, rescan on change
+                            if (fp != null && boxDiff >= 11.0f) {
                                 forceHudRescan = true
                             } else if (fp != null) {
                                 entry.lastSeenMs = now
@@ -949,16 +965,26 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                             if (removedLeft) publishStateAndSyncTv()
                         }
                     }
-                } else if (isManualPopupCards) {
-                    if (isPopupLeftEnabled && !isScanningPopupLeft) {
-                        isScanningPopupLeft = true
-                        leftPopupBmp = cropPopupZoneBitmap(capturedBitmap, StreamActivity.PopupSide.LEFT)
-                        if (leftPopupBmp == null) isScanningPopupLeft = false
-                    }
-                    if (isPopupRightEnabled && !isScanningPopupRight) {
-                        isScanningPopupRight = true
-                        rightPopupBmp = cropPopupZoneBitmap(capturedBitmap, StreamActivity.PopupSide.RIGHT)
-                        if (rightPopupBmp == null) isScanningPopupRight = false
+                } else if (isManualPopupCards && !isScanningAutoHud) {
+                    val activeZones = customInPlaceZones.filter { it.enabled }
+                    if (activeZones.isNotEmpty()) {
+                        // Compute combined luma fingerprint across ONLY the user's 1..5 custom frames (fast & low-CPU!)
+                        val combinedFp = computeCustomZonesFingerprint(capturedBitmap, activeZones)
+                        val zonesStatic = meanLumaDiff(lastHudFingerprint, combinedFp) < 2.8f &&
+                            pendingAutoHudCandidates.isEmpty() &&
+                            (now - lastHudOcrMs) < 3000L
+                        if (!zonesStatic) {
+                            lastHudFingerprint = combinedFp
+                            lastHudOcrMs = now
+                            isScanningAutoHud = true
+                            customZonesBmp = if (w > 1280) {
+                                val targetW = 1280
+                                val targetH = (h * 1280f / w).toInt().coerceAtLeast(1)
+                                Bitmap.createScaledBitmap(capturedBitmap, targetW, targetH, true)
+                            } else {
+                                capturedBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            }
+                        }
                     }
                 }
             }
@@ -973,8 +999,12 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     subCropRight = (cropLeftNorm + cropWidthNorm).coerceAtMost(1f)
                 )
             }
-            leftPopupBmp?.let { processPopupZoneBitmap(StreamActivity.PopupSide.LEFT, it) }
-            rightPopupBmp?.let { processPopupZoneBitmap(StreamActivity.PopupSide.RIGHT, it) }
+            customZonesBmp?.let {
+                processCustomInPlaceZonesFrame(
+                    frameBmp = it,
+                    zones = customInPlaceZones.filter { z -> z.enabled }
+                )
+            }
 
             if (subBitmap == null) {
                 isCapturing = false
@@ -1022,6 +1052,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             Log.w(TAG, "processCapturedFrame error: ${e.message}")
             if (!capturedBitmap.isRecycled) capturedBitmap.recycle()
             autoHudBmp?.let { if (!it.isRecycled) it.recycle(); isScanningAutoHud = false }
+            customZonesBmp?.let { if (!it.isRecycled) it.recycle(); isScanningAutoHud = false }
             leftPopupBmp?.let { if (!it.isRecycled) it.recycle(); isScanningPopupLeft = false }
             rightPopupBmp?.let { if (!it.isRecycled) it.recycle(); isScanningPopupRight = false }
             isCapturing = false
@@ -1435,8 +1466,180 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             }
     }
 
+    private fun computeCustomZonesFingerprint(bmp: Bitmap, zones: List<CustomInPlaceZone>): IntArray {
+        val perZone = 12 // 4x3 coarse grid per custom frame
+        val out = IntArray(zones.size * perZone)
+        val maxX = (bmp.width - 1).coerceAtLeast(0)
+        val maxY = (bmp.height - 1).coerceAtLeast(0)
+        var idx = 0
+        for (z in zones) {
+            val rx = (bmp.width * z.leftNorm).toInt().coerceIn(0, maxX)
+            val ry = (bmp.height * z.topNorm).toInt().coerceIn(0, maxY)
+            val rw = (bmp.width * z.widthNorm).toInt().coerceAtLeast(1)
+            val rh = (bmp.height * z.heightNorm).toInt().coerceAtLeast(1)
+            for (r in 0 until 3) {
+                val py = (ry + ((r + 0.5f) * rh / 3f).toInt()).coerceIn(0, maxY)
+                for (c in 0 until 4) {
+                    val px = (rx + ((c + 0.5f) * rw / 4f).toInt()).coerceIn(0, maxX)
+                    val pxCol = bmp.getPixel(px, py)
+                    out[idx++] = (((pxCol shr 16) and 0xFF) * 30 +
+                        ((pxCol shr 8) and 0xFF) * 59 +
+                        (pxCol and 0xFF) * 11) / 100
+                }
+            }
+        }
+        return out
+    }
+
+    private fun processCustomInPlaceZonesFrame(
+        frameBmp: Bitmap,
+        zones: List<CustomInPlaceZone>
+    ) {
+        if (zones.isEmpty()) {
+            if (!frameBmp.isRecycled) frameBmp.recycle()
+            isScanningAutoHud = false
+            return
+        }
+        val fw = frameBmp.width
+        val fh = frameBmp.height
+        val image = InputImage.fromBitmap(frameBmp, 0)
+        textRecognizer.process(image)
+            .addOnSuccessListener { visionText ->
+                if (!isPopupZonesMode || popupDisplayMode != "CARDS" || isDestroyed || isTranslatingPaused) {
+                    return@addOnSuccessListener
+                }
+                val now = System.currentTimeMillis()
+
+                data class RawCustomPiece(
+                    val zoneKey: String,
+                    val left: Int,
+                    val top: Int,
+                    val right: Int,
+                    val bottom: Int,
+                    val text: String,
+                    val lineCount: Int,
+                    val surface: SampledSurface
+                )
+
+                val rawPieces = mutableListOf<RawCustomPiece>()
+                for (block in visionText.textBlocks) {
+                    val bb = block.boundingBox ?: continue
+                    val l = bb.left.toFloat() / fw
+                    val t = bb.top.toFloat() / fh
+                    val r = bb.right.toFloat() / fw
+                    val b = bb.bottom.toFloat() / fh
+                    val cx = (l + r) * 0.5f
+                    val cy = (t + b) * 0.5f
+
+                    // Match text block to the first user-drawn custom frame containing its center
+                    val matchedZone = zones.firstOrNull { z ->
+                        cx in z.leftNorm..(z.leftNorm + z.widthNorm) &&
+                            cy in z.topNorm..(z.topNorm + z.heightNorm)
+                    } ?: continue
+
+                    val cleaned = fixOcrText(
+                        block.text.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
+                    )
+                    if (cleaned.length < 3) continue
+                    val letterCount = cleaned.count { it.isLetter() }
+                    if (letterCount < 2) continue
+
+                    val surface = sampleExactBgSurface(frameBmp, bb.left, bb.top, bb.right, bb.bottom, "CUSTOM")
+                    rawPieces.add(
+                        RawCustomPiece(
+                            zoneKey = "CUSTOM_${matchedZone.id}",
+                            left = bb.left,
+                            top = bb.top,
+                            right = bb.right,
+                            bottom = bb.bottom,
+                            text = cleaned,
+                            lineCount = block.lines.size.coerceAtLeast(1),
+                            surface = surface
+                        )
+                    )
+                }
+
+                // Merge tightly stacked lines inside the same custom zone & matching background surface
+                val merged = mutableListOf<RawCustomPiece>()
+                val sorted = rawPieces.sortedWith(compareBy<RawCustomPiece> { it.zoneKey }.thenBy { it.top }.thenBy { it.left })
+                for (p in sorted) {
+                    val idx = merged.indexOfLast { ex ->
+                        if (ex.zoneKey != p.zoneKey) return@indexOfLast false
+                        val vGap = (p.top - ex.bottom).toFloat() / fh
+                        val leftDiff = kotlin.math.abs(p.left - ex.left).toFloat() / fw
+                        val colorDist = kotlin.math.abs(ex.surface.r - p.surface.r) +
+                            kotlin.math.abs(ex.surface.g - p.surface.g) +
+                            kotlin.math.abs(ex.surface.b - p.surface.b)
+                        val overlapX = (minOf(ex.right, p.right) - maxOf(ex.left, p.left)).toFloat()
+                        val minW = minOf(ex.right - ex.left, p.right - p.left).coerceAtLeast(1).toFloat()
+                        vGap in -0.008f..0.022f && leftDiff <= 0.04f && colorDist <= 96 && (overlapX / minW) >= 0.40f
+                    }
+                    if (idx >= 0) {
+                        val ex = merged[idx]
+                        merged[idx] = RawCustomPiece(
+                            zoneKey = ex.zoneKey,
+                            left = minOf(ex.left, p.left),
+                            top = minOf(ex.top, p.top),
+                            right = maxOf(ex.right, p.right),
+                            bottom = maxOf(ex.bottom, p.bottom),
+                            text = "${ex.text} ${p.text}".replace(Regex("\\s+"), " ").trim(),
+                            lineCount = ex.lineCount + p.lineCount,
+                            surface = ex.surface
+                        )
+                    } else {
+                        merged.add(p)
+                    }
+                }
+
+                val detected = merged.mapNotNull { m ->
+                    val txt = normalizeLeftPopupButtons(m.text)
+                    val nonSpace = txt.count { !it.isWhitespace() }.coerceAtLeast(1)
+                    val letterRatio = txt.count { it.isLetter() }.toFloat() / nonSpace
+                    if (letterRatio < 0.35f) return@mapNotNull null
+
+                    // Never duplicate main subtitle dialogue
+                    if (lastTranslatedEnglish.isNotEmpty() && isSimilarText(txt, lastTranslatedEnglish)) return@mapNotNull null
+                    if (subtitleHistory.take(2).any { isSimilarText(txt, it.english) }) return@mapNotNull null
+
+                    val boxFp = computeRegionLumaFingerprint(
+                        frameBmp,
+                        m.left.coerceIn(0, (fw - 1).coerceAtLeast(0)),
+                        m.top.coerceIn(0, (fh - 1).coerceAtLeast(0)),
+                        (m.right - m.left).coerceAtLeast(12),
+                        (m.bottom - m.top).coerceAtLeast(10)
+                    )
+                    AutoHudCandidate(
+                        zone = m.zoneKey,
+                        leftNorm = (m.left.toFloat() / fw).coerceIn(0.005f, 0.96f),
+                        topNorm = (m.top.toFloat() / fh).coerceIn(0.005f, 0.96f),
+                        widthNorm = ((m.right - m.left).toFloat() / fw).coerceIn(0.04f, 0.72f),
+                        heightNorm = ((m.bottom - m.top).toFloat() / fh).coerceIn(0.020f, 0.50f),
+                        text = txt,
+                        bgColorHex = m.surface.bgHex,
+                        textColorHex = m.surface.fgHex,
+                        angleDeg = 0f,
+                        lineCount = m.lineCount,
+                        boxFingerprint = boxFp,
+                        stableTicks = 1,
+                        firstSeenMs = now,
+                        lastSeenMs = now
+                    )
+                }.take(16)
+
+                mainHandler.post {
+                    reconcileAutoHudCandidates(detected, now)
+                }
+            }
+            .addOnCompleteListener {
+                if (!frameBmp.isRecycled) frameBmp.recycle()
+                isScanningAutoHud = false
+            }
+    }
+
     private fun reconcileAutoHudCandidates(detected: List<AutoHudCandidate>, now: Long) {
-        if (isDestroyed || isTranslatingPaused || !isPopupZonesMode || popupDisplayMode != "IN_PLACE") return
+        if (isDestroyed || isTranslatingPaused || !isPopupZonesMode ||
+            (popupDisplayMode != "IN_PLACE" && popupDisplayMode != "CARDS")
+        ) return
 
         val matchedActiveIndices = mutableSetOf<Int>()
         val nextPending = mutableListOf<AutoHudCandidate>()
@@ -1574,6 +1777,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             } else if (entry.block.zone == "PHONE") {
                 // Held phone: rock-solid across 1-2 frame OCR drops while swaying; vanish cleanly (~1.35s) once closed/scrolled
                 entry.missedScans >= 3 || (entry.missedScans >= 2 && (now - entry.lastSeenMs) >= 1350L)
+            } else if (entry.block.zone.startsWith("CUSTOM_")) {
+                // Custom 1-5 frames: stay stable across 1 dropped scan, vanish cleanly once text leaves frame
+                entry.missedScans >= 2 || (entry.missedScans >= 1 && (now - entry.lastSeenMs) >= 900L)
             } else {
                 // MAP_TOOLTIP / BOTTOM_MISSION: vanish immediately once absent from OCR!
                 entry.missedScans >= 1 && (now - entry.lastSeenMs) >= 650L
@@ -1592,7 +1798,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val thai = if (!cachedMem.isNullOrBlank()) {
                     cachedMem
                 } else {
-                    val translated = if (cand.zone == "LEFT" || cand.zone == "BOTTOM_MISSION") {
+                    val translated = if (cand.zone == "LEFT" || cand.zone == "BOTTOM_MISSION" || cand.zone.startsWith("CUSTOM_")) {
                         val (protectedEn, btnTokens) = protectPsButtonsForTranslation(cand.text)
                         val rawThai = translateToThai(protectedEn, isPopup = true, inPlaceZone = cand.zone).trim()
                         restorePsButtonsAfterTranslation(rawThai, btnTokens)
@@ -1605,7 +1811,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     }
                     translated
                 }
-                if (thai.isEmpty() || isDestroyed || isTranslatingPaused || !isPopupZonesMode || popupDisplayMode != "IN_PLACE") {
+                if (thai.isEmpty() || isDestroyed || isTranslatingPaused || !isPopupZonesMode ||
+                    (popupDisplayMode != "IN_PLACE" && popupDisplayMode != "CARDS")
+                ) {
                     return@launch
                 }
 
@@ -1750,9 +1958,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
         engineScope.launch {
             try {
-                val englishForTranslate = if (isSkipSpeakerNameInTts) stripSpeakerPrefix(text) else text
-                val rawThai = translateToThai(englishForTranslate, isPopup = false)
-                val thai = if (isSkipSpeakerNameInTts) stripSpeakerPrefix(rawThai) else rawThai
+                // Keep speaker name intact for translation & cache lookup; hide only on display when showSpeakerNameInSub is OFF
+                val rawThai = translateToThai(text, isPopup = false)
+                val displayEn = if (showSpeakerNameInSub) text else stripSpeakerPrefix(text)
+                val thai = if (showSpeakerNameInSub) rawThai else stripSpeakerPrefix(rawThai)
 
                 if (thai.isNotEmpty() && !isDestroyed && !isTranslatingPaused) {
                     val isDupThai = isSimilarThai(thai, lastTranslatedThai) ||
@@ -1763,18 +1972,18 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     }
                     previewMainSubText = null
                     mainHandler.removeCallbacks(clearMainPreviewRunnable)
-                    if (thai != englishForTranslate) {
+                    if (thai != displayEn) {
                         lastTranslatedEnglish = text
                     }
                     lastTranslatedThai = thai
-                    subtitleHistory.add(0, StreamActivity.SubtitleHistoryItem(englishForTranslate, thai))
+                    subtitleHistory.add(0, StreamActivity.SubtitleHistoryItem(displayEn, thai))
                     while (subtitleHistory.size > 3) {
                         subtitleHistory.removeAt(subtitleHistory.size - 1)
                     }
                     publishStateAndSyncTv()
                     scheduleMainSubtitleAutoHide()
-                    if (isTtsEnabled && thai != englishForTranslate) {
-                        speakTranslation(text, thai)
+                    if (isTtsEnabled && thai != displayEn) {
+                        speakTranslation(text, rawThai)
                     }
                 }
             } finally {
@@ -2064,13 +2273,15 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         isPopup: Boolean,
         inPlaceZone: String? = null
     ): String {
-        return when (inPlaceZone) {
-            "PHONE" ->
+        return when {
+            inPlaceZone == "PHONE" ->
                 "Translate this GTA 6 in-game smartphone chat message into ultra-concise, natural modern Thai texting slang so it fits tightly inside a small phone chat bubble with large readable text. Keep full meaning, drop wordy filler or stiff polite ครับ/ค่ะ, ignore garbled icons, and keep 'ชื่อ: ข้อความ' compact if a sender name is present. Return ONLY the concise Thai text:\n$englishText"
-            "MAP_TOOLTIP" ->
+            inPlaceZone == "MAP_TOOLTIP" ->
                 "Translate this GTA 6 map location/mission tooltip card into crisp, concise, natural Thai game UI text that fits tightly inside a compact map card. Keep character/place names, numbers, safe codes, and dollar amounts intact. Avoid wordy phrasing. Return ONLY the concise Thai text:\n$englishText"
-            "LEFT", "BOTTOM_MISSION" ->
+            inPlaceZone == "LEFT" || inPlaceZone == "BOTTOM_MISSION" ->
                 "Translate this GTA 6 HUD tip or mission objective into concise, punchy, crystal-clear Thai game UI text so it stays big and readable. Keep PlayStation button labels (L1, L2, L3, R1, R2, R3, OPTION, TOUCHPAD, arrows → ← ↑ ↓) and any PSBTN0X placeholders untouched. Return ONLY the concise Thai text:\n$englishText"
+            inPlaceZone?.startsWith("CUSTOM_") == true ->
+                "Translate this video game UI/HUD/item/quest/tutorial text into concise, natural, punchy Thai game UI text so it fits seamlessly right over the original text box without shrinking too small. Keep numbers, item names, PlayStation button labels (L1/L2/L3/R1/R2/R3/OPTION/TOUCHPAD), and any PSBTN0X placeholders intact. Return ONLY the concise Thai text:\n$englishText"
             else -> if (isPopup) {
                 "Translate this in-game tutorial box or phone text message from English into complete, accurate, natural modern Thai (casual American texting/slang tone when it's a chat message). Do NOT summarize, shorten, or omit any words or sentences. Keep PlayStation button labels exactly as L1, L2, L3, R1, R2, R3, OPTION, TOUCHPAD, or arrows → ← ↑ ↓ (and keep any PSBTN0X placeholders untouched). Ignore stray garbled icon/emoji artifacts. If it begins with 'Name: message', keep the format 'ชื่อ: ข้อความ'. Return ONLY the Thai translation:\n$englishText"
             } else {
@@ -2242,13 +2453,15 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         isPopup: Boolean,
         inPlaceZone: String? = null
     ): String? {
-        val systemPrompt = when (inPlaceZone) {
-            "PHONE" ->
+        val systemPrompt = when {
+            inPlaceZone == "PHONE" ->
                 "You are a fast GTA 6 translator. Translate this smartphone chat message into ultra-concise, natural modern Thai texting slang that fits tightly inside a small chat bubble with large readable text. Keep full meaning, skip filler/formal ครับ/ค่ะ, and keep 'ชื่อ: ข้อความ' compact. Return ONLY the Thai text."
-            "MAP_TOOLTIP" ->
+            inPlaceZone == "MAP_TOOLTIP" ->
                 "You are a fast GTA 6 UI translator. Translate this map location/mission card into crisp, concise Thai game UI text that fits tightly in a compact dark card. Keep character/place names, numbers, safe codes, and dollar amounts intact. Return ONLY the Thai text."
-            "LEFT", "BOTTOM_MISSION" ->
+            inPlaceZone == "LEFT" || inPlaceZone == "BOTTOM_MISSION" ->
                 "You are a fast GTA 6 UI translator. Translate this tutorial tip or mission objective into concise, punchy Thai game UI text. Keep PlayStation button labels (L1/L2/L3/R1/R2/R3/OPTION/TOUCHPAD) and PSBTN0X placeholders untouched. Return ONLY the Thai text."
+            inPlaceZone?.startsWith("CUSTOM_") == true ->
+                "You are a fast video game UI translator. Translate the given English game HUD/menu/quest/tutorial text into concise, natural Thai game UI text that fits cleanly in-place over the original text. Keep numbers, PlayStation button labels, and PSBTN0X placeholders intact. Return ONLY the concise Thai text."
             else -> if (isPopup) {
                 "You are a fast video game translator. Translate the given English HUD popup, tutorial tip, or in-game phone message into complete, natural modern Thai (casual American texting/slang tone for messages, without summarizing). Return ONLY the Thai text."
             } else {

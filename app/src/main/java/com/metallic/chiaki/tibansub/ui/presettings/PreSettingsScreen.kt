@@ -77,102 +77,94 @@ fun PreSettingsScreen(
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "ตั้งค่า",
-            fontFamily = TibanPromptFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-            color = Color.White
-        )
-        Text(
-            text = "จัดการค่าย AI แปลภาษา คลังซับแยกตามเกม คุณภาพสตรีม และการอัปเดตแอป (ส่วนรูปแบบซับและเสียงพากย์ปรับสดได้จากปุ่ม ☰ ในหน้าสตรีม)",
-            fontFamily = TibanPromptFontFamily,
-            fontSize = 13.sp,
-            color = TibanColors.TextSecondary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "ตั้งค่า",
+                fontFamily = TibanPromptFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            SettingInfoIconButton(
+                title = "การตั้งค่าหลักของ SUMSUB",
+                detail = "จัดการค่าย AI แปลภาษา คลังซับแยกตามเกม คุณภาพสตรีม การสำรองข้อมูล และการอัปเดตแอป (ส่วนรูปแบบซับและเสียงพากย์สามารถปรับสดได้จากหน้า PlayStation Hub หรือปุ่ม ☰ ในหน้ารีโมท)"
+            )
+        }
 
         // 1. AI 7 Providers Card
         LiquidGlassCard(accentRimColor = TibanColors.AccentCyan) {
-            Text(
-                text = "1. ค่าย AI แปลภาษา (7 ค่าย) & แคช 0ms",
-                fontFamily = TibanPromptFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                color = Color.White
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
-            LiquidGlassToggleRow(
-                title = "เปิดคลังซับออฟไลน์ในเครื่อง (0ms Local Cache)",
-                subtitle = "พร้อมใช้งานรวมทั้งหมด %,d ประโยค (แปลทันทีไม่ต้องรอเน็ต)".format(cacheSentenceCount),
-                checked = snapshot.localCacheEnabled,
-                onCheckedChange = { onUpdate(snapshot.copy(localCacheEnabled = it)) }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
             Row(
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
+                modifier = Modifier.fillMaxWidth()
             ) {
-                StreamActivity.TranslationProvider.values().forEach { prov ->
-                    LiquidGlassSelectablePill(
-                        label = prov.displayName,
-                        selected = snapshot.activeProvider == prov,
-                        onClick = { onUpdate(snapshot.copy(activeProvider = prov)) }
-                    )
-                }
+                Text(
+                    text = "1. ค่าย AI แปลภาษา & แคช 0ms",
+                    fontFamily = TibanPromptFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+                SettingInfoIconButton(
+                    title = "ค่าย AI แปลภาษา (7 ค่าย) & แคช 0ms",
+                    detail = "ระบบจะค้นหาคำแปลจากคลังซับในเครื่องก่อน (เร็ว 0ms ฟรี) หากไม่พบจึงส่งไปแปลด้วยค่าย AI ที่เลือกไว้ Google Free ใช้ได้ทันที ส่วน Gemini / Groq / Cerebras / OpenAI / OpenRouter จะแปลเป็นธรรมชาติยิ่งขึ้นเมื่อใส่ API Key"
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LiquidGlassSettingGroup(
+                title = "คลังซับออฟไลน์ในเครื่อง",
+                accentColor = TibanColors.AccentMint
+            ) {
+                LiquidGlassToggleRow(
+                    title = "เปิดคลังซับออฟไลน์ 0ms (%,d ประโยค)".format(cacheSentenceCount),
+                    infoDetail = "ค้นหาซับจากคลังออฟไลน์ในเครื่องก่อนส่งไปแปลผ่านเน็ต ช่วยให้ซับขึ้นทันทีแบบ 0ms แม่นยำ และประหยัดโควต้า API Key",
+                    checked = snapshot.localCacheEnabled,
+                    onCheckedChange = { onUpdate(snapshot.copy(localCacheEnabled = it)) }
+                )
             }
 
-            val selectedProv = snapshot.activeProvider
-            if (selectedProv != StreamActivity.TranslationProvider.GOOGLE_FREE) {
-                Spacer(modifier = Modifier.height(10.dp))
-                val currentKey = snapshot.providerKeys[selectedProv] ?: ""
-                val currentModel = snapshot.providerModels[selectedProv] ?: selectedProv.defaultModel
+            Spacer(modifier = Modifier.height(10.dp))
 
-                OutlinedTextField(
-                    value = currentKey,
-                    onValueChange = { newKey ->
-                        val nextKeys = snapshot.providerKeys.toMutableMap()
-                        nextKeys[selectedProv] = newKey
-                        onUpdate(snapshot.copy(providerKeys = nextKeys))
-                    },
-                    label = { Text(selectedProv.keyLabel, fontFamily = TibanPromptFontFamily, color = Color.White) },
-                    placeholder = { Text(selectedProv.keyHint, color = Color.White.copy(alpha = 0.5f)) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = TibanColors.AccentCyan,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            LiquidGlassSettingGroup(
+                title = "เลือกค่าย AI แปลภาษา (7 ค่าย)",
+                accentColor = TibanColors.AccentCyan,
+                infoDetail = "เลือกค่าย AI ที่ต้องการใช้แปลประโยคใหม่ที่ยังไม่มีในคลัง รองรับ Google Free, Gemini, Groq, Cerebras, OpenAI, OpenRouter และ Custom Endpoint"
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    StreamActivity.TranslationProvider.values().forEach { prov ->
+                        LiquidGlassSelectablePill(
+                            label = prov.displayName,
+                            selected = snapshot.activeProvider == prov,
+                            onClick = { onUpdate(snapshot.copy(activeProvider = prov)) }
+                        )
+                    }
+                }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = currentModel,
-                    onValueChange = { newModel ->
-                        val nextModels = snapshot.providerModels.toMutableMap()
-                        nextModels[selectedProv] = newModel
-                        onUpdate(snapshot.copy(providerModels = nextModels))
-                    },
-                    label = { Text("ชื่อโมเดล AI (Model)", fontFamily = TibanPromptFontFamily, color = Color.White) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = TibanColors.AccentCyan,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                val selectedProv = snapshot.activeProvider
+                if (selectedProv != StreamActivity.TranslationProvider.GOOGLE_FREE) {
+                    LiquidGlassSectionDivider()
+                    val currentKey = snapshot.providerKeys[selectedProv] ?: ""
+                    val currentModel = snapshot.providerModels[selectedProv] ?: selectedProv.defaultModel
 
-                if (selectedProv == StreamActivity.TranslationProvider.CUSTOM) {
-                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
-                        value = snapshot.customApiUrl,
-                        onValueChange = { onUpdate(snapshot.copy(customApiUrl = it)) },
-                        label = { Text("Custom OpenAI Endpoint URL", fontFamily = TibanPromptFontFamily, color = Color.White) },
+                        value = currentKey,
+                        onValueChange = { newKey ->
+                            val nextKeys = snapshot.providerKeys.toMutableMap()
+                            nextKeys[selectedProv] = newKey
+                            onUpdate(snapshot.copy(providerKeys = nextKeys))
+                        },
+                        label = { Text(selectedProv.keyLabel, fontFamily = TibanPromptFontFamily, color = Color.White) },
+                        placeholder = { Text(selectedProv.keyHint, color = Color.White.copy(alpha = 0.5f)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
@@ -182,6 +174,42 @@ fun PreSettingsScreen(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = currentModel,
+                        onValueChange = { newModel ->
+                            val nextModels = snapshot.providerModels.toMutableMap()
+                            nextModels[selectedProv] = newModel
+                            onUpdate(snapshot.copy(providerModels = nextModels))
+                        },
+                        label = { Text("ชื่อโมเดล AI (Model)", fontFamily = TibanPromptFontFamily, color = Color.White) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = TibanColors.AccentCyan,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (selectedProv == StreamActivity.TranslationProvider.CUSTOM) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = snapshot.customApiUrl,
+                            onValueChange = { onUpdate(snapshot.copy(customApiUrl = it)) },
+                            label = { Text("Custom OpenAI Endpoint URL", fontFamily = TibanPromptFontFamily, color = Color.White) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = TibanColors.AccentCyan,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
@@ -193,13 +221,25 @@ fun PreSettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = "2. คลังซับแยกตามหมวดหมู่เกม",
-                    fontFamily = TibanPromptFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                    color = Color.White
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "2. คลังซับแยกตามเกม",
+                        fontFamily = TibanPromptFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    SettingInfoIconButton(
+                        title = "คลังซับแยกตามหมวดหมู่เกม",
+                        detail = "เลือกหมวดเกมที่กำลังเล่น (หรือเลือก 'ทุกเกม') และสามารถสร้างหมวดเกมใหม่หรือนำเข้าไฟล์ซับนามสกุล .db / .tsv / .txt แยกเก็บตามแต่ละเกมได้",
+                        tint = TibanColors.AccentPink
+                    )
+                }
                 LiquidGlassSelectablePill(
                     label = "เพิ่มหมวดเกม",
                     selected = false,
@@ -209,14 +249,6 @@ fun PreSettingsScreen(
                     onClick = { showAddGameSheet = true }
                 )
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "เลือกหมวดเกมที่กำลังเล่น (หรือเลือก 'ทุกเกม') และนำเข้าไฟล์ซับ (.db / .tsv / .txt) แยกเก็บตามแต่ละเกมได้",
-                fontFamily = TibanPromptFontFamily,
-                fontSize = 12.5.sp,
-                color = TibanColors.TextSecondary
-            )
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -345,81 +377,80 @@ fun PreSettingsScreen(
                 fontSize = 17.sp,
                 color = Color.White
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Text(
-                text = "ความละเอียดสตรีม PS5 / PS4 (แนะนำ 720p หรือ 1080p)",
-                fontFamily = TibanPromptFontFamily,
-                fontSize = 13.sp,
-                color = TibanColors.TextSecondary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Preferences.Resolution.values().forEach { res ->
-                    LiquidGlassSelectablePill(
-                        label = res.value,
-                        selected = snapshot.resolution == res,
-                        onClick = { onUpdate(snapshot.copy(resolution = res)) }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
+            LiquidGlassSettingGroup(
+                title = "คุณภาพสตรีม PS5 / PS4",
+                accentColor = TibanColors.AccentMint,
+                infoDetail = "เลือกความละเอียด เฟรมเรต และโคเดกของภาพที่ดึงมาจากเครื่อง PlayStation เพื่อใช้อ่านซับ แนะนำ 720p เพื่อความคมชัดและประหยัดแบตเตอรี่"
             ) {
-                Preferences.FPS.values().forEach { fpsItem ->
-                    LiquidGlassSelectablePill(
-                        label = "${fpsItem.value} FPS",
-                        selected = snapshot.fps == fpsItem,
-                        onClick = { onUpdate(snapshot.copy(fps = fpsItem)) }
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Preferences.Resolution.values().forEach { res ->
+                        LiquidGlassSelectablePill(
+                            label = res.value,
+                            selected = snapshot.resolution == res,
+                            onClick = { onUpdate(snapshot.copy(resolution = res)) }
+                        )
+                    }
                 }
-                Preferences.Codec.values().forEach { cItem ->
-                    LiquidGlassSelectablePill(
-                        label = cItem.value.uppercase(),
-                        selected = snapshot.codec == cItem,
-                        onClick = { onUpdate(snapshot.copy(codec = cItem)) }
-                    )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    Preferences.FPS.values().forEach { fpsItem ->
+                        LiquidGlassSelectablePill(
+                            label = "${fpsItem.value} FPS",
+                            selected = snapshot.fps == fpsItem,
+                            onClick = { onUpdate(snapshot.copy(fps = fpsItem)) }
+                        )
+                    }
+                    Preferences.Codec.values().forEach { cItem ->
+                        LiquidGlassSelectablePill(
+                            label = cItem.value.uppercase(),
+                            selected = snapshot.codec == cItem,
+                            onClick = { onUpdate(snapshot.copy(codec = cItem)) }
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "เวลาแสดงซับหลักบนจอ: ${if (snapshot.subHoldSeconds <= 0) "ค้างตลอด (จนกว่ามีประโยคใหม่)" else "${snapshot.subHoldSeconds} วินาที"}",
-                fontFamily = TibanPromptFontFamily,
-                fontSize = 13.sp,
-                color = TibanColors.TextSecondary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
-                val holdOptions = listOf(3, 5, 8, 10, 12, 15, 20, 0)
-                holdOptions.forEach { sec ->
-                    LiquidGlassSelectablePill(
-                        label = if (sec == 0) "ค้างตลอด" else "$sec วิ",
-                        selected = snapshot.subHoldSeconds == sec,
-                        onClick = { onUpdate(snapshot.copy(subHoldSeconds = sec)) }
-                    )
-                }
-            }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            LiquidGlassToggleRow(
-                title = "ส่งซับลอยขึ้นทีวีอัตโนมัติ (พอร์ต 8791)",
-                subtitle = "เชื่อมกับแอป SUMSUB TV บนทีวี Samsung และ Android TV ทันที",
-                checked = snapshot.tvCastOverlayEnabled,
-                onCheckedChange = { onUpdate(snapshot.copy(tvCastOverlayEnabled = it)) }
-            )
-            LiquidGlassToggleRow(
-                title = "แสดงปุ่มจอยสัมผัสบนจอมือถือ",
-                subtitle = "ปิดไว้หากใช้จอยจริงเล่นบนทีวี",
-                checked = snapshot.onScreenControls,
-                onCheckedChange = { onUpdate(snapshot.copy(onScreenControls = it)) }
-            )
+            LiquidGlassSettingGroup(
+                title = "เวลาแสดงซับหลัก & ซิงก์ทีวี",
+                accentColor = TibanColors.AccentCyan
+            ) {
+                SettingLabelWithInfo(
+                    text = "เวลาแสดงซับหลัก: ${if (snapshot.subHoldSeconds <= 0) "ค้างตลอด" else "${snapshot.subHoldSeconds} วินาที"}",
+                    infoTitle = "เวลาแสดงซับหลักบนจอ",
+                    infoDetail = "กำหนดจำนวนวินาทีที่ซับหลักจะค้างอยู่บนหน้าจอก่อนหายไปเมื่อไม่มีบทสนทนาใหม่ หากเลือก 'ค้างตลอด' จะแสดงค้างจนกว่ามีประโยคใหม่เข้ามา"
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    val holdOptions = listOf(3, 5, 8, 10, 12, 15, 20, 0)
+                    holdOptions.forEach { sec ->
+                        LiquidGlassSelectablePill(
+                            label = if (sec == 0) "ค้างตลอด" else "$sec วิ",
+                            selected = snapshot.subHoldSeconds == sec,
+                            onClick = { onUpdate(snapshot.copy(subHoldSeconds = sec)) }
+                        )
+                    }
+                }
+
+                LiquidGlassSectionDivider()
+
+                LiquidGlassToggleRow(
+                    title = "ส่งซับลอยขึ้นทีวีอัตโนมัติ (พอร์ต 8791)",
+                    infoDetail = "เชื่อมต่อกับแอป SUMSUB TV บนทีวี Samsung และ Android TV ในวง Wi-Fi เดียวกันโดยอัตโนมัติเพื่อแสดงซับลอยบนหน้าจอทีวี",
+                    checked = snapshot.tvCastOverlayEnabled,
+                    onCheckedChange = { onUpdate(snapshot.copy(tvCastOverlayEnabled = it)) }
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

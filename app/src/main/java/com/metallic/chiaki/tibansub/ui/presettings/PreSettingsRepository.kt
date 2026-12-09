@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import com.metallic.chiaki.common.AppStateBackupManager
 import com.metallic.chiaki.common.Preferences
+import com.metallic.chiaki.stream.CustomZoneStore
 import com.metallic.chiaki.stream.PsBackgroundService
 import com.metallic.chiaki.stream.StreamActivity
 
@@ -26,6 +27,7 @@ enum class EffectivePerformanceTier(
 data class PreSettingsSnapshot(
     val subOverlayEnabled: Boolean = true,
     val subTextColorHex: String = "#00FF88",
+    val showSpeakerNameInSub: Boolean = true,
     val subSpeakerColorMode: String = "SAME", // SAME, CUSTOM, AUTO
     val subSpeakerCustomColorHex: String = "#FFD700",
     val subFontSizeSp: Int = 26,
@@ -36,7 +38,8 @@ data class PreSettingsSnapshot(
     val subHistoryLimit: Int = 3,
     val subHoldSeconds: Int = 10,
     val popupZonesMode: Boolean = false,
-    val popupDisplayMode: String = "IN_PLACE", // "IN_PLACE" (Auto-HUD overlay on text) | "CARDS" (Manual Left/Right cards)
+    val popupDisplayMode: String = "IN_PLACE", // "IN_PLACE" (GTA 6 Auto-HUD) | "CARDS" (Custom 1-5 In-Place Frames)
+    val customZoneCount: Int = 2,
     val autoHudMissionEnabled: Boolean = true,
     val popupLeftEnabled: Boolean = true,
     val popupRightEnabled: Boolean = true,
@@ -142,6 +145,7 @@ class PreSettingsRepository(private val context: Context) {
         return PreSettingsSnapshot(
             subOverlayEnabled = cropPrefs.getBoolean("sub_overlay_enabled", true),
             subTextColorHex = cropPrefs.getString("sub_text_color", "#00FF88") ?: "#00FF88",
+            showSpeakerNameInSub = cropPrefs.getBoolean("show_speaker_name_in_sub", true),
             subSpeakerColorMode = cropPrefs.getString("sub_speaker_color_mode", "SAME") ?: "SAME",
             subSpeakerCustomColorHex = cropPrefs.getString("sub_speaker_custom_color", "#FFD700") ?: "#FFD700",
             subFontSizeSp = cropPrefs.getInt("sub_font_size_sp", 26).coerceIn(10, 80),
@@ -154,6 +158,7 @@ class PreSettingsRepository(private val context: Context) {
             popupZonesMode = cropPrefs.getBoolean("popup_zones_mode", false),
             popupDisplayMode = cropPrefs.getString("popup_display_mode", "IN_PLACE")
                 ?.takeIf { it == "IN_PLACE" || it == "CARDS" } ?: "IN_PLACE",
+            customZoneCount = CustomZoneStore.loadZones(cropPrefs).count { it.enabled },
             autoHudMissionEnabled = cropPrefs.getBoolean("auto_hud_mission_enabled", true),
             popupLeftEnabled = cropPrefs.getBoolean("popup_left_enabled", true),
             popupRightEnabled = cropPrefs.getBoolean("popup_right_enabled", true),
@@ -199,6 +204,7 @@ class PreSettingsRepository(private val context: Context) {
         val ed = cropPrefs.edit()
             .putBoolean("sub_overlay_enabled", snapshot.subOverlayEnabled)
             .putString("sub_text_color", snapshot.subTextColorHex)
+            .putBoolean("show_speaker_name_in_sub", snapshot.showSpeakerNameInSub)
             .putString("sub_speaker_color_mode", snapshot.subSpeakerColorMode)
             .putString("sub_speaker_custom_color", snapshot.subSpeakerCustomColorHex)
             .putInt("sub_font_size_sp", snapshot.subFontSizeSp.coerceIn(10, 80))

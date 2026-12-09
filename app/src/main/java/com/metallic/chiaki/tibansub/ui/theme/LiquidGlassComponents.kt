@@ -29,7 +29,12 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -478,7 +483,199 @@ fun LiquidGlassSelectablePill(
 }
 
 /**
- * Tactile Liquid Glass Toggle Switch.
+ * Circular Info Icon Button (i) that opens a clean Liquid Glass explanation dialog.
+ */
+@Composable
+fun SettingInfoIconButton(
+    title: String,
+    detail: String,
+    tint: Color = TibanColors.AccentCyan,
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    var showDialog by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = 0.16f))
+            .border(1.dp, tint.copy(alpha = 0.52f), CircleShape)
+            .clickable {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                showDialog = true
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Info,
+            contentDescription = "คำอธิบาย: $title",
+            tint = tint,
+            modifier = Modifier.size(14.dp)
+        )
+    }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            containerColor = Color(0xF7140C2B),
+            shape = RoundedCornerShape(22.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = title,
+                        fontFamily = TibanPromptFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                        color = Color.White
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = detail,
+                    fontFamily = TibanPromptFontFamily,
+                    fontSize = 13.5.sp,
+                    lineHeight = 21.sp,
+                    color = Color(0xFFE6ECF8)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showDialog = false }) {
+                    Text(
+                        text = "เข้าใจแล้ว",
+                        fontFamily = TibanPromptFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = TibanColors.AccentCyan
+                    )
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Clean translucent hairline divider between setting rows.
+ */
+@Composable
+fun LiquidGlassSectionDivider(
+    modifier: Modifier = Modifier,
+    color: Color = Color.White
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .height(1.dp)
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        color.copy(alpha = 0.04f),
+                        color.copy(alpha = 0.22f),
+                        color.copy(alpha = 0.04f)
+                    )
+                )
+            )
+    )
+}
+
+/**
+ * Framed sub-group container inside settings cards so every category is visually clear and never cramped.
+ */
+@Composable
+fun LiquidGlassSettingGroup(
+    title: String,
+    accentColor: Color = TibanColors.AccentCyan,
+    infoDetail: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x660B061E))
+            .border(1.dp, accentColor.copy(alpha = 0.34f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 13.dp, vertical = 12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(15.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+            Text(
+                text = title,
+                fontFamily = TibanPromptFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = accentColor,
+                modifier = Modifier.weight(1f)
+            )
+            if (!infoDetail.isNullOrBlank()) {
+                SettingInfoIconButton(title = title, detail = infoDetail, tint = accentColor)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 10.dp)
+                .height(1.dp)
+                .background(accentColor.copy(alpha = 0.22f))
+        )
+        content()
+    }
+}
+
+/**
+ * Setting sub-label with an optional circular (i) info popup button.
+ */
+@Composable
+fun SettingLabelWithInfo(
+    text: String,
+    infoTitle: String = text,
+    infoDetail: String? = null,
+    color: Color = TibanColors.TextSecondary,
+    tint: Color = TibanColors.AccentCyan,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = text,
+            fontFamily = TibanPromptFontFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = color,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (!infoDetail.isNullOrBlank()) {
+            SettingInfoIconButton(title = infoTitle, detail = infoDetail, tint = tint)
+        }
+    }
+}
+
+/**
+ * Tactile Liquid Glass Toggle Switch with optional circular (i) info popup.
  */
 @Composable
 fun LiquidGlassToggleRow(
@@ -486,7 +683,9 @@ fun LiquidGlassToggleRow(
     subtitle: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    infoDetail: String? = null,
+    infoTitle: String = title
 ) {
     val view = LocalView.current
     val thumbOffset by animateFloatAsState(
@@ -498,7 +697,7 @@ fun LiquidGlassToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onCheckedChange(!checked)
@@ -507,20 +706,30 @@ fun LiquidGlassToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-                text = title,
-                fontFamily = TibanPromptFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                color = Color.White
-            )
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontFamily = TibanPromptFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!infoDetail.isNullOrBlank()) {
+                    SettingInfoIconButton(title = infoTitle, detail = infoDetail)
+                }
+            }
             if (!subtitle.isNullOrEmpty()) {
                 Text(
                     text = subtitle,
                     fontFamily = TibanPromptFontFamily,
-                    fontSize = 12.sp,
-                    color = TibanColors.TextMuted
+                    fontSize = 11.5.sp,
+                    color = TibanColors.TextMuted,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
         }
