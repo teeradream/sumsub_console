@@ -4363,15 +4363,22 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	}
 
 	private suspend fun translateGoogleFree(englishText: String): String = withContext(Dispatchers.IO) {
+		val (speakerTh, bodyEn) = TranslationCacheDb.splitSpeakerPrefix(englishText)
 		val encoded = try {
-			URLEncoder.encode(englishText, "UTF-8")
+			URLEncoder.encode(bodyEn, "UTF-8")
 		} catch (_: Exception) {
 			return@withContext englishText
 		}
 
-		// Primary endpoint: translate.googleapis.com GTX
+		fun finalizeFreeResult(rawRes: String): String {
+			val naturalized = TranslationCacheDb.naturalizeGoogleFreeThai(rawRes, bodyEn)
+			val finalBody = TranslationCacheDb.stripAnySpeakerPrefix(naturalized)
+			return if (speakerTh != null) "$speakerTh: $finalBody" else finalBody
+		}
+
+		// Primary endpoint: translate.googleapis.com GTX (sl=auto supports English + Spanish dialogue in GTA 6)
 		try {
-			val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=th&dt=t&q=$encoded"
+			val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=th&dt=t&q=$encoded"
 			val conn = (URL(url).openConnection() as java.net.HttpURLConnection).apply {
 				setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 				connectTimeout = 4500
@@ -4392,8 +4399,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 						}
 					}
 					val result = sb.toString().trim()
-					if (result.isNotEmpty() && result != englishText) {
-						return@withContext result
+					if (result.isNotEmpty() && result != bodyEn) {
+						return@withContext finalizeFreeResult(result)
 					}
 				}
 			} else {
@@ -4403,7 +4410,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 		// Backup endpoint: clients5.google.com dict-chrome-ex
 		try {
-			val url2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=th&q=$encoded"
+			val url2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=th&q=$encoded"
 			val conn2 = (URL(url2).openConnection() as java.net.HttpURLConnection).apply {
 				setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 				connectTimeout = 4500
@@ -4416,7 +4423,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 				if (arr.length() > 0) {
 					val first = arr.optString(0, "").trim()
 					if (first.isNotEmpty()) {
-						return@withContext first
+						return@withContext finalizeFreeResult(first)
 					}
 				}
 			} else {

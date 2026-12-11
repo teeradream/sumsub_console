@@ -52,7 +52,62 @@ class TranslationCacheDb(private val appContext: Context) : SQLiteOpenHelper(
 		private const val MAX_ROWS = 150000
 		private const val MAX_SKELETON_BUCKET = 260
 
-		private val SPEAKER_PREFIX_REGEX = Regex("^([A-Za-z\\u00C0-\\u00FF][A-Za-z0-9\\u00C0-\\u00FF .'_-]{1,24}):\\s+(.+)$")
+		val SPEAKER_PREFIX_REGEX = Regex("^([A-Za-z\\u00C0-\\u00FF][A-Za-z0-9\\u00C0-\\u00FF .'_-]{1,24}):\\s+(.+)$")
+
+		fun splitSpeakerPrefix(raw: String): Pair<String?, String> {
+			val trimmed = raw.trim()
+			val match = SPEAKER_PREFIX_REGEX.find(trimmed) ?: return null to trimmed
+			val speakerRaw = match.groupValues[1].trim()
+			val dialogue = match.groupValues[2].trim()
+			if (dialogue.length < 2) return null to trimmed
+			val speakerTh = KNOWN_SPEAKERS_TH[speakerRaw.lowercase()] ?: speakerRaw
+			return speakerTh to dialogue
+		}
+
+		fun stripAnySpeakerPrefix(text: String): String {
+			val trimmed = text.trim()
+			val m = Regex("^([^:：\\n]{1,26})[:：]\\s+(.+)$").find(trimmed) ?: return trimmed
+			val prefix = m.groupValues[1].trim()
+			val body = m.groupValues[2].trim()
+			// Only strip if prefix looks like a short speaker name (<= 3 words, no sentence punctuation)
+			if (body.length >= 2 && prefix.split(Regex("\\s+")).size <= 3 && !prefix.any { it in ".?!,;()[]" }) {
+				return body
+			}
+			return trimmed
+		}
+
+		/**
+		 * Fast 0ms offline post-processor that cleans up stiff Google Free artifacts for game subtitles.
+		 */
+		fun naturalizeGoogleFreeThai(rawThai: String, sourceEn: String): String {
+			var s = rawThai.trim()
+			if (s.isEmpty()) return s
+			// Fix spacing before punctuation & duplicate spaces
+			s = s.replace(Regex("\\s+([?!.,…])"), "$1")
+				.replace(Regex("\\s{2,}"), " ")
+				.trim()
+
+			val enLower = sourceEn.lowercase()
+			// Strip stiff formal ครับ/ค่ะ/นะครับ/นะคะ when source English is clearly casual slang/profanity
+			val isCasualOrProfane = Regex(
+				"\\b(?:fuck\\w*|shit\\w*|bitch\\w*|asshole|damn|hell|bro|dude|homie|yo|gonna|wanna|ain't|crap|bastard|idiot|moron|shut up)\\b"
+			).containsMatchIn(enLower)
+			if (isCasualOrProfane) {
+				s = s.replace(Regex("\\s*(?:นะครับ|นะคะ|นะค่ะ|ครับผม|ครับ|ค่ะ|คะ)(?=[?!.,…\"']*$|$)"), "").trim()
+			}
+
+			// Fix robotic literal Google Translate phrasing in games
+			s = s.replace("ในขณะนี้", "ตอนนี้")
+				.replace("ฉันไม่ทราบ", "ไม่รู้สิ")
+				.replace("คุณกำลังทำอะไรอยู่", "ทำอะไรอยู่")
+				.replace("โอ้พระเจ้า", "โอ้โห")
+
+			// Fix Google translating trailing ", man" / ", bro" / ", dude" literally as "ผู้ชาย"
+			if (Regex(",\\s*(?:man|bro|dude)[.!?\"']*$", RegexOption.IGNORE_CASE).containsMatchIn(sourceEn)) {
+				s = s.replace(Regex("\\s*ผู้ชาย(?=[.!?\"']*$|$)"), " เพื่อน").trim()
+			}
+			return s.replace(Regex("\\s{2,}"), " ").trim()
+		}
 
 		private val KNOWN_SPEAKERS_TH = mapOf(
 			"lucia" to "ลูเซีย",
@@ -581,29 +636,35 @@ class TranslationCacheDb(private val appContext: Context) : SQLiteOpenHelper(
 			}
 		}
 
-		lookupSingleSubtitleSegment(cacheKey, trimmed)?.let { return it }
-
 		val match = SPEAKER_PREFIX_REGEX.find(trimmed)
 		if (match != null) {
 			val speakerRaw = match.groupValues[1].trim()
 			val dialogueRaw = match.groupValues[2].trim()
+			val speakerTh = KNOWN_SPEAKERS_TH[speakerRaw.lowercase()] ?: speakerRaw
+
+			// Step 1: Try EXACT match (no fuzzy) for full "Speaker: Dialogue" to preserve speaker-specific phrasing
+			lookupSingleSubtitleSegment(cacheKey, trimmed, allowFuzzy = false)?.let { exactHit ->
+				val cleanBody = stripAnySpeakerPrefix(exactHit)
+				return "$speakerTh: $cleanBody"
+			}
+
+			// Step 2: Match ONLY the dialogue body (exact + skeleton + 90% fuzzy) & ALWAYS sync with real on-screen speaker!
 			if (dialogueRaw.length >= 4) {
-				val dialogueTh = lookupSingleSubtitleSegment(cacheKey, dialogueRaw)
+				val dialogueTh = lookupSingleSubtitleSegment(cacheKey, dialogueRaw, allowFuzzy = true)
 				if (!dialogueTh.isNullOrBlank()) {
-					val speakerTh = KNOWN_SPEAKERS_TH[speakerRaw.lowercase()] ?: speakerRaw
-					return if (dialogueTh.startsWith("$speakerTh:") || dialogueTh.startsWith("$speakerRaw:")) {
-						dialogueTh
-					} else {
-						"$speakerTh: $dialogueTh"
-					}
+					val cleanBody = stripAnySpeakerPrefix(dialogueTh)
+					return "$speakerTh: $cleanBody"
 				}
 			}
+			return null
 		}
+
+		lookupSingleSubtitleSegment(cacheKey, trimmed, allowFuzzy = true)?.let { return it }
 
 		return null
 	}
 
-	private fun lookupSingleSubtitleSegment(cacheKey: String, segmentText: String): String? {
+	private fun lookupSingleSubtitleSegment(cacheKey: String, segmentText: String, allowFuzzy: Boolean = true): String? {
 		val norm = normalizeEnglish(segmentText)
 		if (norm.length < 4) return null
 
@@ -632,7 +693,7 @@ class TranslationCacheDb(private val appContext: Context) : SQLiteOpenHelper(
 			skeletonMemoryMap[skel]?.let { return it }
 		}
 
-		if (skel.length in 15..MAX_SKELETON_BUCKET) {
+		if (allowFuzzy && skel.length in 15..MAX_SKELETON_BUCKET) {
 			val minSim = 0.90
 			val maxDiff = ((1.0 - minSim) * skel.length).toInt().coerceAtLeast(1)
 			val minBucket = max(15, skel.length - maxDiff)

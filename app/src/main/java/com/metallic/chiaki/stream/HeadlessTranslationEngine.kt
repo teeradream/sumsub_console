@@ -161,6 +161,19 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private var isTranslating = false
     private var pendingOcrEnglish = ""
     private var queuedLatestEnglish = ""
+    private var rollingSubCandidate = ""
+    private var rollingSubFirstSeenMs = 0L
+    private val rollingSubFlushRunnable = Runnable {
+        val pending = rollingSubCandidate
+        rollingSubCandidate = ""
+        if (pending.isNotEmpty() && !isDestroyed && !isTranslatingPaused) {
+            if (isTranslating) {
+                queuedLatestEnglish = pending
+            } else if (!isSimilarText(pending, lastTranslatedEnglish)) {
+                startSubtitleTranslation(pending)
+            }
+        }
+    }
 
     private var captureFrameCounter = 0
     @Volatile
@@ -592,6 +605,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
     fun clearAllSubtitlesAndSyncTv() {
         mainHandler.removeCallbacks(autoHideSubtitleRunnable)
+        mainHandler.removeCallbacks(rollingSubFlushRunnable)
+        rollingSubCandidate = ""
         mainHandler.removeCallbacks(hidePopupLeftRunnable)
         mainHandler.removeCallbacks(hidePopupRightRunnable)
         mainHandler.removeCallbacks(hideNoteRunnable)
@@ -894,8 +909,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         }
                         blk.zone == "PHONE" -> {
                             // Held phone sways slightly with character's hand!
-                            // NEVER delete directly on pixel-diff (prevents flicker!); only trigger immediate OCR check
-                            if (fp != null && boxDiff >= 9.0f) {
+                            // NEVER delete directly on pixel-diff (prevents flicker!); only trigger OCR check on noticeable change
+                            if (fp != null && boxDiff >= 11.5f) {
                                 forceHudRescan = true
                             } else if (fp != null) {
                                 entry.lastSeenMs = now
@@ -1034,10 +1049,29 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         val isDupRecent = subtitleHistory.take(2).any { isSimilarText(text, it.english) }
 
                         if (!isDupPending && !isDupQueued && !isDupLast && !isDupRecent) {
-                            if (isTranslating) {
-                                queuedLatestEnglish = text
+                            val nowSub = System.currentTimeMillis()
+                            val isRollingExtension = rollingSubCandidate.isNotEmpty() &&
+                                text.length > rollingSubCandidate.length + 1 &&
+                                text.startsWith(rollingSubCandidate.take(rollingSubCandidate.length.coerceAtMost(18)), ignoreCase = true)
+                            val looksIncompleteTyping = !text.endsWith(".") && !text.endsWith("?") && !text.endsWith("!") &&
+                                !text.endsWith("\"") && text.length < 22
+                            val shouldWaitRolling = (isRollingExtension || looksIncompleteTyping) &&
+                                (rollingSubCandidate.isEmpty() || (nowSub - rollingSubFirstSeenMs) < 750L) &&
+                                (!isLocalCacheEnabled || translationCacheDb.get("free_sub", text).isNullOrBlank())
+
+                            if (shouldWaitRolling) {
+                                if (rollingSubCandidate.isEmpty()) rollingSubFirstSeenMs = nowSub
+                                rollingSubCandidate = text
+                                mainHandler.removeCallbacks(rollingSubFlushRunnable)
+                                mainHandler.postDelayed(rollingSubFlushRunnable, 340L)
                             } else {
-                                startSubtitleTranslation(text)
+                                mainHandler.removeCallbacks(rollingSubFlushRunnable)
+                                rollingSubCandidate = ""
+                                if (isTranslating) {
+                                    queuedLatestEnglish = text
+                                } else {
+                                    startSubtitleTranslation(text)
+                                }
                             }
                         }
                     }
@@ -1340,29 +1374,34 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     // Reject overly narrow vertical strips (3D poles/signs) or giant blocks that swallow menus
                     if (block.lines.size == 1 && bh > bw * 1.25f) continue
 
-                    val isInsideMainSubRect = cy in (subCropTop - 0.02f)..(subCropBottom - 0.03f) &&
-                        cx in (subCropLeft - 0.04f)..(subCropRight + 0.04f)
-                    if (isInsideMainSubRect && cy < 0.85f) continue
-
                     val tiltDeg = estimateBlockTiltDeg(block)
                     val preSurface = sampleExactBgSurface(frameBmp, bb.left, bb.top, bb.right, bb.bottom, "PHONE")
 
                     // Classify strictly into the 4 GTA 6 targets (and reject noisy 3D world signs!):
-                    // 1. LEFT: Top-left tutorial / help box (uniform dark background)
-                    // 2. BOTTOM_MISSION: Bottom-center mission objective (y >= 0.85)
-                    // 3. PHONE: Held-up smartphone & right-side incoming phone notifications (short/medium/long messages!)
+                    // 1. PHONE: Held-up smartphone (INCLUDING bottom bubbles & blue reply chips that overlap main sub Y-range!)
+                    //    & right-side incoming phone notifications
+                    // 2. BOTTOM_MISSION: Bottom-center mission objective (y >= 0.85, non-phone background)
+                    // 3. LEFT: Top-left tutorial / help box (uniform dark background)
                     // 4. MAP_TOOLTIP: Dark opaque card on map when hovering an icon (uniform dark card, center/right)
-                    val isUniformCard = preSurface.spread <= 52
-                    val isRightNotifArea = l >= 0.56f && r <= 0.99f && t >= 0.36f && b <= 0.96f
+                    val isUniformCard = preSurface.spread <= 54
+                    val isSolidPhoneScreenBubble = isUniformCard && (preSurface.luma >= 112 || preSurface.b > preSurface.r + 28)
+                    val isRightNotifArea = l >= 0.54f && r <= 0.995f && t >= 0.34f && b <= 0.96f
                     val isDarkCard = preSurface.luma <= 96 && preSurface.spread <= 42
-                    val isPhoneBubble = (isUniformCard && (preSurface.luma >= 120 || preSurface.b > preSurface.r + 35 || l >= 0.46f)) ||
-                        (isRightNotifArea && preSurface.spread <= 78)
+                    val isPhoneBubble = isSolidPhoneScreenBubble ||
+                        (isUniformCard && l >= 0.46f) ||
+                        (isRightNotifArea && preSurface.spread <= 80)
+
+                    // Only exclude main-subtitle crop rectangle for NON-phone text!
+                    // Held smartphone's bottom messages & blue reply bubbles sit inside y=0.70..0.92 and MUST NOT be blocked!
+                    val isInsideMainSubRect = cy in (subCropTop - 0.02f)..(subCropBottom - 0.03f) &&
+                        cx in (subCropLeft - 0.04f)..(subCropRight + 0.04f)
+                    if (isInsideMainSubRect && cy < 0.85f && !isSolidPhoneScreenBubble && !isPhoneOpen && !isRightNotifArea) continue
 
                     val zone = when {
-                        isAutoHudMissionEnabled && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
                         isShopMenuOpen -> null
+                        isPopupRightEnabled && !isMapScreen && l >= 0.12f && r <= 0.995f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.45f && bh <= 0.28f -> "PHONE"
+                        isAutoHudMissionEnabled && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
                         isPopupLeftEnabled && !isMapScreen && l < 0.40f && r <= 0.48f && t >= 0.02f && b <= 0.62f && bh <= 0.24f && isDarkCard -> "LEFT"
-                        isPopupRightEnabled && !isMapScreen && l >= 0.14f && r <= 0.99f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.44f && bh <= 0.28f -> "PHONE"
                         (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.16f && r <= 0.94f && t >= 0.14f && b <= 0.82f && isDarkCard && bw in 0.08f..0.44f && bh <= 0.28f -> "MAP_TOOLTIP"
                         else -> null
                     } ?: continue
@@ -1674,8 +1713,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val blk = entry.block
                 val blkCx = blk.leftNorm + blk.widthNorm * 0.5f
                 val blkCy = blk.topNorm + blk.heightNorm * 0.5f
-                val posTolX = if (blk.zone == "PHONE") 0.14f else 0.065f
-                val posTolY = if (blk.zone == "PHONE") 0.12f else 0.055f
+                val posTolX = if (blk.zone == "PHONE") 0.16f else 0.065f
+                val posTolY = if (blk.zone == "PHONE") 0.14f else 0.055f
                 val samePos = kotlin.math.abs(blkCx - candCx) <= posTolX &&
                     kotlin.math.abs(blkCy - candCy) <= posTolY
                 val sameText = isSimilarText(blk.english, cand.text) ||
@@ -1683,27 +1722,46 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val wordOverlap = hasPartialEnglishWordOverlap(blk.english, cand.text)
                 (samePos && sameText) ||
                     (blk.zone == cand.zone && samePos && wordOverlap &&
-                        kotlin.math.abs(blk.widthNorm - cand.widthNorm) <= 0.06f &&
-                        kotlin.math.abs(blk.heightNorm - cand.heightNorm) <= 0.04f)
+                        kotlin.math.abs(blk.widthNorm - cand.widthNorm) <= 0.08f &&
+                        kotlin.math.abs(blk.heightNorm - cand.heightNorm) <= 0.05f)
             }
             if (activeEntry != null) {
                 matchedActiveEntries.add(activeEntry)
                 activeEntry.lastSeenMs = now
                 activeEntry.missedScans = 0
-                // Smoothly follow held-phone hand sway WITHOUT changing block ID or re-translating!
+                // Steady anti-jitter tracking for PHONE:
+                // - Stationary right-bottom incoming notifications: lock position completely unless shifted >= 4.5% (stack push)
+                // - Swaying held smartphone: ignore tiny OCR jitter (< 1.8% / < 3.5deg) and apply smooth 50% EMA damping + size lock!
                 if (cand.zone == "PHONE") {
                     val oldBlk = activeEntry.block
-                    val moved = kotlin.math.abs(oldBlk.leftNorm - cand.leftNorm) >= 0.008f ||
-                        kotlin.math.abs(oldBlk.topNorm - cand.topNorm) >= 0.008f ||
-                        kotlin.math.abs(oldBlk.angleDeg - cand.angleDeg) >= 2.0f
+                    val isStationaryRightNotif = oldBlk.leftNorm >= 0.56f &&
+                        oldBlk.topNorm >= 0.36f &&
+                        kotlin.math.abs(oldBlk.angleDeg) <= 5.0f &&
+                        kotlin.math.abs(cand.angleDeg) <= 5.0f
+                    val moveDeadband = if (isStationaryRightNotif) 0.045f else 0.018f
+                    val dx = kotlin.math.abs(oldBlk.leftNorm - cand.leftNorm)
+                    val dy = kotlin.math.abs(oldBlk.topNorm - cand.topNorm)
+                    val dAngle = kotlin.math.abs(oldBlk.angleDeg - cand.angleDeg)
+                    val moved = dx >= moveDeadband || dy >= moveDeadband || (!isStationaryRightNotif && dAngle >= 3.5f)
                     activeEntry.boxFingerprint = cand.boxFingerprint
                     if (moved) {
+                        val alpha = if (isStationaryRightNotif) 0.70f else 0.50f
+                        val newLeft = oldBlk.leftNorm + alpha * (cand.leftNorm - oldBlk.leftNorm)
+                        val newTop = oldBlk.topNorm + alpha * (cand.topNorm - oldBlk.topNorm)
+                        // Lock box dimensions unless genuinely changed >= 3.5% so font size never bounces!
+                        val newW = if (kotlin.math.abs(oldBlk.widthNorm - cand.widthNorm) >= 0.035f) {
+                            oldBlk.widthNorm + 0.45f * (cand.widthNorm - oldBlk.widthNorm)
+                        } else oldBlk.widthNorm
+                        val newH = if (kotlin.math.abs(oldBlk.heightNorm - cand.heightNorm) >= 0.035f) {
+                            oldBlk.heightNorm + 0.45f * (cand.heightNorm - oldBlk.heightNorm)
+                        } else oldBlk.heightNorm
+                        val newAngle = if (isStationaryRightNotif) 0f else (oldBlk.angleDeg + 0.45f * (cand.angleDeg - oldBlk.angleDeg))
                         activeEntry.block = oldBlk.copy(
-                            leftNorm = cand.leftNorm,
-                            topNorm = cand.topNorm,
-                            widthNorm = cand.widthNorm,
-                            heightNorm = cand.heightNorm,
-                            angleDeg = cand.angleDeg
+                            leftNorm = newLeft,
+                            topNorm = newTop,
+                            widthNorm = newW,
+                            heightNorm = newH,
+                            angleDeg = newAngle
                         )
                         phonePositionUpdated = true
                     }
@@ -1808,8 +1866,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 // Left tutorial holds for user-configured popupHoldDurationMs (2..15s) after last seen!
                 (now - entry.lastSeenMs) >= popupHoldDurationMs
             } else if (entry.block.zone == "PHONE") {
-                // Held phone: rock-solid across 1-2 frame OCR drops while swaying; vanish cleanly (~1.35s) once closed/scrolled
-                entry.missedScans >= 3 || (entry.missedScans >= 2 && (now - entry.lastSeenMs) >= 1350L)
+                // Held phone & right-bottom phone notifications: rock-solid across 2-3 dropped OCR scans while swaying/pulsing,
+                // then vanish cleanly (~1.75s) once closed or faded out
+                entry.missedScans >= 4 || (entry.missedScans >= 3 && (now - entry.lastSeenMs) >= 1750L)
             } else if (entry.block.zone.startsWith("CUSTOM_")) {
                 // Custom 1-5 frames: stay stable across 1 dropped scan, vanish cleanly once text leaves frame
                 entry.missedScans >= 2 || (entry.missedScans >= 1 && (now - entry.lastSeenMs) >= 900L)
@@ -2544,9 +2603,14 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     }
 
     private suspend fun translateGoogleFree(englishText: String): String = withContext(Dispatchers.IO) {
-        val encoded = try { URLEncoder.encode(englishText, "UTF-8") } catch (_: Exception) { return@withContext englishText }
+        // 1. Split speaker prefix BEFORE sending to Google Free so character names (Cal/Dunk/Ronda/Lucia) are NEVER mistranslated!
+        val (speakerTh, bodyEn) = TranslationCacheDb.splitSpeakerPrefix(englishText)
+        // 2. Protect PlayStation button labels (L1/R1/TOUCHPAD/OPTION) from being garbled
+        val (protectedBody, btnTokens) = protectPsButtonsForTranslation(bodyEn)
+        val encoded = try { URLEncoder.encode(protectedBody, "UTF-8") } catch (_: Exception) { return@withContext englishText }
         try {
-            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=th&dt=t&q=$encoded"
+            // Use sl=auto so Spanish/other dialogue in GTA 6 (Lucia & Vice City NPCs) translates automatically too!
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=th&dt=t&q=$encoded"
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                 connectTimeout = 3500
@@ -2562,8 +2626,13 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     for (i in 0 until sentences.length()) {
                         sb.append(sentences.optJSONArray(i)?.optString(0, "") ?: "")
                     }
-                    val res = sb.toString().trim()
-                    if (res.isNotEmpty()) return@withContext res
+                    val rawRes = sb.toString().trim()
+                    if (rawRes.isNotEmpty()) {
+                        val restored = restorePsButtonsAfterTranslation(rawRes, btnTokens)
+                        val naturalized = TranslationCacheDb.naturalizeGoogleFreeThai(restored, bodyEn)
+                        val finalBody = TranslationCacheDb.stripAnySpeakerPrefix(naturalized)
+                        return@withContext if (speakerTh != null) "$speakerTh: $finalBody" else finalBody
+                    }
                 }
             } else {
                 conn.disconnect()
