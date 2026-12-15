@@ -92,9 +92,6 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ocrPrepThread = HandlerThread("SUMSUB-OcrPrep").apply { start() }
     private val ocrPrepHandler = Handler(ocrPrepThread.looper)
-    private val ocrPostExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-        Thread(r, "SUMSUB-OcrPost").apply { priority = Thread.NORM_PRIORITY - 1 }
-    }
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     val translationCacheDb: TranslationCacheDb = TranslationCacheDb(appContext)
@@ -157,11 +154,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     var isTranslatingPaused = false
         private set
 
-    // Subtitle & popup runtime buffers (CopyOnWriteArrayList + @Volatile for lock-free reads from ocrPostExecutor)
-    private val subtitleHistory = java.util.concurrent.CopyOnWriteArrayList<StreamActivity.SubtitleHistoryItem>()
-    @Volatile
+    // Subtitle & popup runtime buffers
+    private val subtitleHistory = mutableListOf<StreamActivity.SubtitleHistoryItem>()
     private var lastTranslatedEnglish = ""
-    @Volatile
     private var lastTranslatedThai = ""
     private var isTranslating = false
     private var pendingOcrEnglish = ""
@@ -324,10 +319,6 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
     init {
         reloadSettingsFromPrefs(syncNow = false)
-        // Pre-warm 40,087-line SQLite + RAM cache strictly off the Main Thread so Remote Play never stalls!
-        engineScope.launch(Dispatchers.IO) {
-            try { translationCacheDb.ensureInitialized() } catch (_: Exception) {}
-        }
         tts = TextToSpeech(appContext, this)
         popupTts = TextToSpeech(appContext) { st ->
             if (st == TextToSpeech.SUCCESS) {
@@ -1059,8 +1050,6 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
                         if (!isDupPending && !isDupQueued && !isDupLast && !isDupRecent) {
                             val nowSub = System.currentTimeMillis()
-                            // NEVER call translationCacheDb.get() on Main Thread! Only wait briefly if text is genuinely
-                            // extending a rolling typewriter line (0ms extra wait for all normal subtitles).
                             val isRollingExtension = rollingSubCandidate.isNotEmpty() &&
                                 text.length > rollingSubCandidate.length + 1 &&
                                 text.startsWith(rollingSubCandidate.take(rollingSubCandidate.length.coerceAtMost(18)), ignoreCase = true)
@@ -1306,11 +1295,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val fh = frameBmp.height
         val image = InputImage.fromBitmap(frameBmp, 0)
         textRecognizer.process(image)
-            .addOnSuccessListener(ocrPostExecutor) { visionText ->
-                if (!isPopupZonesMode || popupDisplayMode != "IN_PLACE" || isDestroyed || isTranslatingPaused || frameBmp.isRecycled) {
+            .addOnSuccessListener { visionText ->
+                if (!isPopupZonesMode || popupDisplayMode != "IN_PLACE" || isDestroyed || isTranslatingPaused) {
                     return@addOnSuccessListener
                 }
-                try {
                 val now = System.currentTimeMillis()
 
                 data class RawHudPiece(
@@ -1395,18 +1383,13 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val isSolidPhoneScreenBubble = isUniformCard && (preSurface.luma >= 112 || preSurface.b > preSurface.r + 28)
                     val isRightNotifArea = l >= 0.54f && r <= 0.995f && t >= 0.34f && b <= 0.96f
                     val isDarkCard = preSurface.luma <= 96 && preSurface.spread <= 42
-                    // Semi-transparent map cards float over bright white/sky-blue 3D map buildings -> relax luma/spread on Map screen!
-                    val isMapCardSurface = if (isMapScreen) {
-                        preSurface.luma <= 148 && preSurface.spread <= 70
-                    } else {
-                        isDarkCard
-                    }
+                    // Translucent Pause Map tooltip cards sit over bright white/blue 3D buildings -> relax ONLY when on Map screen!
+                    val isMapCardSurface = isMapScreen && preSurface.luma <= 148 && preSurface.spread <= 70
                     val isPhoneBubble = isSolidPhoneScreenBubble ||
                         (isUniformCard && l >= 0.46f) ||
                         (isRightNotifArea && preSurface.spread <= 80)
 
                     // Only exclude main-subtitle crop rectangle for NON-phone & NON-map text!
-                    // Held smartphone's bottom messages & Pause Map tooltip cards MUST NOT be clipped by main sub crop!
                     val isInsideMainSubRect = cy in (subCropTop - 0.02f)..(subCropBottom - 0.03f) &&
                         cx in (subCropLeft - 0.04f)..(subCropRight + 0.04f)
                     if (!isMapScreen && isInsideMainSubRect && cy < 0.85f && !isSolidPhoneScreenBubble && !isPhoneOpen && !isRightNotifArea) continue
@@ -1417,7 +1400,6 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                         isPopupRightEnabled && !isMapScreen && l >= 0.12f && r <= 0.995f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.45f && bh <= 0.28f -> "PHONE"
                         isAutoHudMissionEnabled && !isMapScreen && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
                         isPopupLeftEnabled && !isMapScreen && l < 0.40f && r <= 0.48f && t >= 0.02f && b <= 0.62f && bh <= 0.24f && isDarkCard -> "LEFT"
-                        (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.14f && r <= 0.95f && t >= 0.14f && b <= 0.85f && isDarkCard && bw in 0.08f..0.46f && bh <= 0.30f -> "MAP_TOOLTIP"
                         else -> null
                     } ?: continue
 
@@ -1532,11 +1514,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 mainHandler.post {
                     reconcileAutoHudCandidates(detected, now)
                 }
-                } catch (e: Exception) {
-                    Log.w(TAG, "processAutoHudInPlaceFrame error: ${e.message}")
-                }
             }
-            .addOnCompleteListener(ocrPostExecutor) {
+            .addOnCompleteListener {
                 if (!frameBmp.isRecycled) frameBmp.recycle()
                 isScanningAutoHud = false
             }
@@ -1581,7 +1560,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val fh = frameBmp.height
         val image = InputImage.fromBitmap(frameBmp, 0)
         textRecognizer.process(image)
-            .addOnSuccessListener(ocrPostExecutor) { visionText ->
+            .addOnSuccessListener { visionText ->
                 if (!isPopupZonesMode || popupDisplayMode != "CARDS" || isDestroyed || isTranslatingPaused || frameBmp.isRecycled) {
                     return@addOnSuccessListener
                 }
@@ -1711,7 +1690,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     Log.w(TAG, "processCustomInPlaceZonesFrame error: ${e.message}")
                 }
             }
-            .addOnCompleteListener(ocrPostExecutor) {
+            .addOnCompleteListener {
                 if (!frameBmp.isRecycled) frameBmp.recycle()
                 isScanningAutoHud = false
             }
@@ -1755,28 +1734,26 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 activeEntry.missedScans = 0
                 val oldBlk = activeEntry.block
 
-                // Detect if a typing/partial message (e.g. gray phone typing bubble or partial map card) just expanded
-                // with more words OR switched from GRAY (typing) to WHITE (finished)!
+                // If a gray typing bubble or partial text just grew with more words OR shifted GRAY -> WHITE, update cleanly!
                 val oldWords = oldBlk.english.split(Regex("\\s+")).count { it.any(Char::isLetter) }
                 val candWords = cand.text.split(Regex("\\s+")).count { it.any(Char::isLetter) }
                 val isTextExpanded = (cand.text.length >= oldBlk.english.length + 6 && candWords > oldWords) ||
                     (candWords >= oldWords + 2)
                 val oldLuma = hexColorLuma(oldBlk.bgColorHex)
                 val newLuma = hexColorLuma(cand.bgColorHex)
-                val bubbleColorShifted = (newLuma >= 198 && oldLuma < 190) ||
-                    kotlin.math.abs(newLuma - oldLuma) >= 34
+                val bubbleColorShifted = cand.zone == "PHONE" &&
+                    ((newLuma >= 198 && oldLuma < 190) || kotlin.math.abs(newLuma - oldLuma) >= 34)
 
                 if (isTextExpanded) {
-                    // Message finished typing / OCR got the rest of the paragraph -> seamlessly re-translate full text!
                     val normKey = cand.text.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
                     val key = "${cand.zone}:$normKey"
-                    if (translatingInPlaceKeys.size < 8 && translatingInPlaceKeys.add(key)) {
+                    if (translatingInPlaceKeys.size < 4 && translatingInPlaceKeys.add(key)) {
                         translateAndShowInPlaceBlock(cand, key)
                     }
                     continue
                 }
 
-                if (bubbleColorShifted && cand.zone == "PHONE") {
+                if (bubbleColorShifted) {
                     activeEntry.block = oldBlk.copy(
                         bgColorHex = cand.bgColorHex,
                         textColorHex = cand.textColorHex
@@ -1848,7 +1825,6 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     firstSeenMs = prevPending.firstSeenMs,
                     lastSeenMs = now
                 )
-                // If a gray typing bubble just grew on this tick, wait 1 more tick for it to finish typing & turn white (up to 1.4s)
                 val isStillGrowingGray = cand.zone == "PHONE" &&
                     cand.text.length > prevPending.text.length + 2 &&
                     hexColorLuma(cand.bgColorHex) in 95..200 &&
@@ -1858,7 +1834,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     if (!hasDanglingMidWordTypingTail(bestText) || (now - updated.firstSeenMs) >= 1400L) {
                         val normKey = bestText.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
                         val key = "${updated.zone}:$normKey"
-                        if (translatingInPlaceKeys.size < 8 && translatingInPlaceKeys.add(key)) {
+                        if (translatingInPlaceKeys.size < 4 && translatingInPlaceKeys.add(key)) {
                             translateAndShowInPlaceBlock(updated, key)
                         }
                     } else {
@@ -1868,9 +1844,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     nextPending.add(updated)
                 }
             } else {
-                // Fast-path 1-frame translation:
-                // 1. MAP_TOOLTIP on 2D pause map (zero 3D signs -> translate whole card immediately!)
-                // 2. Crisp WHITE finished right-bottom phone notification (if GRAY typing bubble luma 95..200, wait 1 tick to finish typing!)
+                // Fast-path 1-frame translation ONLY for:
+                // 1. MAP_TOOLTIP (strictly emitted ONLY on 2D Pause Map -> zero 3D sign traffic while driving!)
+                // 2. Crisp WHITE finished right-bottom phone notification (gray typing bubble waits 1 tick to finish)
                 val candBgLuma = hexColorLuma(cand.bgColorHex)
                 val isGrayTypingRightNotif = cand.zone == "PHONE" &&
                     cand.leftNorm >= 0.54f &&
@@ -1886,7 +1862,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 if (isFastMapCard || isFastRightPhoneNotif || !isFilterPopupHudEnabled) {
                     val normKey = cand.text.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
                     val key = "${cand.zone}:$normKey"
-                    if (translatingInPlaceKeys.size < 8 && translatingInPlaceKeys.add(key)) {
+                    if (translatingInPlaceKeys.size < 4 && translatingInPlaceKeys.add(key)) {
                         translateAndShowInPlaceBlock(cand, key)
                     }
                 } else {
@@ -2011,7 +1987,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     lineCount = cand.lineCount
                 )
 
-                // If an active entry already exists at this exact slot with the same Thai & same bg color & not expanded, refresh only
+                // If an active entry already exists at this exact slot with the same Thai, just refresh it (zero publish!)
                 val newCx = newBlock.leftNorm + newBlock.widthNorm * 0.5f
                 val newCy = newBlock.topNorm + newBlock.heightNorm * 0.5f
                 val existingSame = activeInPlaceEntries.firstOrNull { entry ->
@@ -3312,8 +3288,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         return if (stripped.isNotEmpty()) stripped else text
     }
 
-    private val ocrTypoFixes: List<Pair<Regex, String>> by lazy {
-        listOf(
+    private fun fixOcrText(text: String): String {
+        var result = text
+        val replacements = mapOf(
             "eould" to "could", "eouldn't" to "couldn't", "ean" to "can", "eannot" to "cannot", "ean't" to "can't",
             "eome" to "come", "eomes" to "comes", "eoming" to "coming", "eame" to "came", "eall" to "call",
             "ealled" to "called", "eare" to "care", "eareful" to "careful", "eatch" to "catch", "eause" to "cause",
@@ -3325,14 +3302,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             "pieee" to "piece", "priee" to "price", "notiee" to "notice", "offiee" to "office", "poliee" to "police",
             "foree" to "force", "proteet" to "protect", "direet" to "direct", "perfeet" to "perfect",
             "seeret" to "secret", "seene" to "scene", "aecept" to "accept", "effeet" to "effect", "respeet" to "respect"
-        ).map { (typo, fix) -> Regex("(?i)\\b$typo\\b") to fix }
-    }
-
-    private fun fixOcrText(text: String): String {
-        var result = text
-        for ((rx, fix) in ocrTypoFixes) {
-            if (!rx.containsMatchIn(result)) continue
-            result = rx.replace(result) { mr ->
+        )
+        for ((typo, fix) in replacements) {
+            result = Regex("(?i)\\b$typo\\b").replace(result) { mr ->
                 val orig = mr.value
                 if (orig.isNotEmpty() && orig[0].isUpperCase()) fix.replaceFirstChar { it.uppercase() } else fix
             }
@@ -3351,7 +3323,6 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         try { textRecognizer.close() } catch (_: Exception) {}
         try { translationCacheDb.close() } catch (_: Exception) {}
         try { ocrPrepThread.quitSafely() } catch (_: Exception) {}
-        try { ocrPostExecutor.shutdownNow() } catch (_: Exception) {}
         engineScope.cancel()
     }
 }
