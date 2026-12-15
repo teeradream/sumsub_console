@@ -392,7 +392,9 @@ class PsBackgroundService : Service() {
         val sv = attachedMonitorSurfaceView
         val skipPopups = monitorSkipPopupsProvider?.invoke() ?: false
         if (sv != null && sv.holder?.surface?.isValid == true && sv.width > 100 && sv.height > 100) {
-            val bmp = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            val copyW = if (activePerfTier == EffectivePerformanceTier.LITE) 960 else 1280
+            val copyH = if (activePerfTier == EffectivePerformanceTier.LITE) 540 else 720
+            val bmp = Bitmap.createBitmap(copyW, copyH, Bitmap.Config.ARGB_8888)
             try {
                 PixelCopy.request(sv, bmp, { result ->
                     if (result == PixelCopy.SUCCESS) {

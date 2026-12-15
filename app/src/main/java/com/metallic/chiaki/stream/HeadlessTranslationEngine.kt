@@ -92,6 +92,9 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ocrPrepThread = HandlerThread("SUMSUB-OcrPrep").apply { start() }
     private val ocrPrepHandler = Handler(ocrPrepThread.looper)
+    private val ocrPostExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "SUMSUB-OcrPost").apply { priority = Thread.NORM_PRIORITY - 1 }
+    }
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     val translationCacheDb: TranslationCacheDb = TranslationCacheDb(appContext)
@@ -154,9 +157,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
     var isTranslatingPaused = false
         private set
 
-    // Subtitle & popup runtime buffers
-    private val subtitleHistory = mutableListOf<StreamActivity.SubtitleHistoryItem>()
+    // Subtitle & popup runtime buffers (CopyOnWriteArrayList + @Volatile for lock-free reads from ocrPostExecutor)
+    private val subtitleHistory = java.util.concurrent.CopyOnWriteArrayList<StreamActivity.SubtitleHistoryItem>()
+    @Volatile
     private var lastTranslatedEnglish = ""
+    @Volatile
     private var lastTranslatedThai = ""
     private var isTranslating = false
     private var pendingOcrEnglish = ""
@@ -319,6 +324,10 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
     init {
         reloadSettingsFromPrefs(syncNow = false)
+        // Pre-warm 40,087-line SQLite + RAM cache strictly off the Main Thread so Remote Play never stalls!
+        engineScope.launch(Dispatchers.IO) {
+            try { translationCacheDb.ensureInitialized() } catch (_: Exception) {}
+        }
         tts = TextToSpeech(appContext, this)
         popupTts = TextToSpeech(appContext) { st ->
             if (st == TextToSpeech.SUCCESS) {
@@ -1050,23 +1059,21 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
 
                         if (!isDupPending && !isDupQueued && !isDupLast && !isDupRecent) {
                             val nowSub = System.currentTimeMillis()
+                            // NEVER call translationCacheDb.get() on Main Thread! Only wait briefly if text is genuinely
+                            // extending a rolling typewriter line (0ms extra wait for all normal subtitles).
                             val isRollingExtension = rollingSubCandidate.isNotEmpty() &&
                                 text.length > rollingSubCandidate.length + 1 &&
                                 text.startsWith(rollingSubCandidate.take(rollingSubCandidate.length.coerceAtMost(18)), ignoreCase = true)
-                            val looksIncompleteTyping = !text.endsWith(".") && !text.endsWith("?") && !text.endsWith("!") &&
-                                !text.endsWith("\"") && text.length < 22
-                            val shouldWaitRolling = (isRollingExtension || looksIncompleteTyping) &&
-                                (rollingSubCandidate.isEmpty() || (nowSub - rollingSubFirstSeenMs) < 750L) &&
-                                (!isLocalCacheEnabled || translationCacheDb.get("free_sub", text).isNullOrBlank())
+                            val shouldWaitRolling = isRollingExtension && (nowSub - rollingSubFirstSeenMs) < 650L
 
                             if (shouldWaitRolling) {
-                                if (rollingSubCandidate.isEmpty()) rollingSubFirstSeenMs = nowSub
                                 rollingSubCandidate = text
                                 mainHandler.removeCallbacks(rollingSubFlushRunnable)
-                                mainHandler.postDelayed(rollingSubFlushRunnable, 340L)
+                                mainHandler.postDelayed(rollingSubFlushRunnable, 300L)
                             } else {
                                 mainHandler.removeCallbacks(rollingSubFlushRunnable)
-                                rollingSubCandidate = ""
+                                rollingSubCandidate = text
+                                rollingSubFirstSeenMs = nowSub
                                 if (isTranslating) {
                                     queuedLatestEnglish = text
                                 } else {
@@ -1299,10 +1306,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val fh = frameBmp.height
         val image = InputImage.fromBitmap(frameBmp, 0)
         textRecognizer.process(image)
-            .addOnSuccessListener { visionText ->
-                if (!isPopupZonesMode || popupDisplayMode != "IN_PLACE" || isDestroyed || isTranslatingPaused) {
+            .addOnSuccessListener(ocrPostExecutor) { visionText ->
+                if (!isPopupZonesMode || popupDisplayMode != "IN_PLACE" || isDestroyed || isTranslatingPaused || frameBmp.isRecycled) {
                     return@addOnSuccessListener
                 }
+                try {
                 val now = System.currentTimeMillis()
 
                 data class RawHudPiece(
@@ -1524,8 +1532,11 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 mainHandler.post {
                     reconcileAutoHudCandidates(detected, now)
                 }
+                } catch (e: Exception) {
+                    Log.w(TAG, "processAutoHudInPlaceFrame error: ${e.message}")
+                }
             }
-            .addOnCompleteListener {
+            .addOnCompleteListener(ocrPostExecutor) {
                 if (!frameBmp.isRecycled) frameBmp.recycle()
                 isScanningAutoHud = false
             }
@@ -1570,7 +1581,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val fh = frameBmp.height
         val image = InputImage.fromBitmap(frameBmp, 0)
         textRecognizer.process(image)
-            .addOnSuccessListener { visionText ->
+            .addOnSuccessListener(ocrPostExecutor) { visionText ->
                 if (!isPopupZonesMode || popupDisplayMode != "CARDS" || isDestroyed || isTranslatingPaused || frameBmp.isRecycled) {
                     return@addOnSuccessListener
                 }
@@ -1700,7 +1711,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     Log.w(TAG, "processCustomInPlaceZonesFrame error: ${e.message}")
                 }
             }
-            .addOnCompleteListener {
+            .addOnCompleteListener(ocrPostExecutor) {
                 if (!frameBmp.isRecycled) frameBmp.recycle()
                 isScanningAutoHud = false
             }
@@ -3301,9 +3312,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         return if (stripped.isNotEmpty()) stripped else text
     }
 
-    private fun fixOcrText(text: String): String {
-        var result = text
-        val replacements = mapOf(
+    private val ocrTypoFixes: List<Pair<Regex, String>> by lazy {
+        listOf(
             "eould" to "could", "eouldn't" to "couldn't", "ean" to "can", "eannot" to "cannot", "ean't" to "can't",
             "eome" to "come", "eomes" to "comes", "eoming" to "coming", "eame" to "came", "eall" to "call",
             "ealled" to "called", "eare" to "care", "eareful" to "careful", "eatch" to "catch", "eause" to "cause",
@@ -3315,9 +3325,14 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
             "pieee" to "piece", "priee" to "price", "notiee" to "notice", "offiee" to "office", "poliee" to "police",
             "foree" to "force", "proteet" to "protect", "direet" to "direct", "perfeet" to "perfect",
             "seeret" to "secret", "seene" to "scene", "aecept" to "accept", "effeet" to "effect", "respeet" to "respect"
-        )
-        for ((typo, fix) in replacements) {
-            result = Regex("(?i)\\b$typo\\b").replace(result) { mr ->
+        ).map { (typo, fix) -> Regex("(?i)\\b$typo\\b") to fix }
+    }
+
+    private fun fixOcrText(text: String): String {
+        var result = text
+        for ((rx, fix) in ocrTypoFixes) {
+            if (!rx.containsMatchIn(result)) continue
+            result = rx.replace(result) { mr ->
                 val orig = mr.value
                 if (orig.isNotEmpty() && orig[0].isUpperCase()) fix.replaceFirstChar { it.uppercase() } else fix
             }
@@ -3336,6 +3351,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         try { textRecognizer.close() } catch (_: Exception) {}
         try { translationCacheDb.close() } catch (_: Exception) {}
         try { ocrPrepThread.quitSafely() } catch (_: Exception) {}
+        try { ocrPostExecutor.shutdownNow() } catch (_: Exception) {}
         engineScope.cancel()
     }
 }
