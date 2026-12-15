@@ -1053,16 +1053,20 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                             val isRollingExtension = rollingSubCandidate.isNotEmpty() &&
                                 text.length > rollingSubCandidate.length + 1 &&
                                 text.startsWith(rollingSubCandidate.take(rollingSubCandidate.length.coerceAtMost(18)), ignoreCase = true)
-                            val shouldWaitRolling = isRollingExtension && (nowSub - rollingSubFirstSeenMs) < 650L
+                            val looksIncompleteTyping = !text.endsWith(".") && !text.endsWith("?") && !text.endsWith("!") &&
+                                !text.endsWith("\"") && text.length < 22
+                            val shouldWaitRolling = (isRollingExtension || looksIncompleteTyping) &&
+                                (rollingSubCandidate.isEmpty() || (nowSub - rollingSubFirstSeenMs) < 750L) &&
+                                (!isLocalCacheEnabled || translationCacheDb.get("free_sub", text).isNullOrBlank())
 
                             if (shouldWaitRolling) {
+                                if (rollingSubCandidate.isEmpty()) rollingSubFirstSeenMs = nowSub
                                 rollingSubCandidate = text
                                 mainHandler.removeCallbacks(rollingSubFlushRunnable)
-                                mainHandler.postDelayed(rollingSubFlushRunnable, 300L)
+                                mainHandler.postDelayed(rollingSubFlushRunnable, 340L)
                             } else {
                                 mainHandler.removeCallbacks(rollingSubFlushRunnable)
-                                rollingSubCandidate = text
-                                rollingSubFirstSeenMs = nowSub
+                                rollingSubCandidate = ""
                                 if (isTranslating) {
                                     queuedLatestEnglish = text
                                 } else {
@@ -1383,23 +1387,22 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val isSolidPhoneScreenBubble = isUniformCard && (preSurface.luma >= 112 || preSurface.b > preSurface.r + 28)
                     val isRightNotifArea = l >= 0.54f && r <= 0.995f && t >= 0.34f && b <= 0.96f
                     val isDarkCard = preSurface.luma <= 96 && preSurface.spread <= 42
-                    // Translucent Pause Map tooltip cards sit over bright white/blue 3D buildings -> relax ONLY when on Map screen!
-                    val isMapCardSurface = isMapScreen && preSurface.luma <= 148 && preSurface.spread <= 70
                     val isPhoneBubble = isSolidPhoneScreenBubble ||
                         (isUniformCard && l >= 0.46f) ||
                         (isRightNotifArea && preSurface.spread <= 80)
 
-                    // Only exclude main-subtitle crop rectangle for NON-phone & NON-map text!
+                    // Only exclude main-subtitle crop rectangle for NON-phone text!
+                    // Held smartphone's bottom messages & blue reply bubbles sit inside y=0.70..0.92 and MUST NOT be blocked!
                     val isInsideMainSubRect = cy in (subCropTop - 0.02f)..(subCropBottom - 0.03f) &&
                         cx in (subCropLeft - 0.04f)..(subCropRight + 0.04f)
-                    if (!isMapScreen && isInsideMainSubRect && cy < 0.85f && !isSolidPhoneScreenBubble && !isPhoneOpen && !isRightNotifArea) continue
+                    if (isInsideMainSubRect && cy < 0.85f && !isSolidPhoneScreenBubble && !isPhoneOpen && !isRightNotifArea) continue
 
                     val zone = when {
                         isShopMenuOpen -> null
-                        isMapScreen && (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.05f && r <= 0.96f && t >= 0.11f && b <= 0.92f && isMapCardSurface && bw in 0.05f..0.58f && bh <= 0.42f -> "MAP_TOOLTIP"
                         isPopupRightEnabled && !isMapScreen && l >= 0.12f && r <= 0.995f && t >= 0.10f && b <= 0.97f && isPhoneBubble && bw <= 0.45f && bh <= 0.28f -> "PHONE"
-                        isAutoHudMissionEnabled && !isMapScreen && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
+                        isAutoHudMissionEnabled && cy >= 0.85f && cx in 0.14f..0.86f && bw >= 0.07f -> "BOTTOM_MISSION"
                         isPopupLeftEnabled && !isMapScreen && l < 0.40f && r <= 0.48f && t >= 0.02f && b <= 0.62f && bh <= 0.24f && isDarkCard -> "LEFT"
+                        (isAutoHudMissionEnabled || isPopupRightEnabled) && l >= 0.16f && r <= 0.94f && t >= 0.14f && b <= 0.82f && isDarkCard && bw in 0.08f..0.44f && bh <= 0.28f -> "MAP_TOOLTIP"
                         else -> null
                     } ?: continue
 
@@ -1434,13 +1437,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 val merged = mutableListOf<RawHudPiece>()
                 val sorted = rawPieces.sortedWith(compareBy<RawHudPiece> { it.zone }.thenBy { it.top }.thenBy { it.left })
                 for (p in sorted) {
-                    val maxGap = when (p.zone) {
-                        "PHONE" -> 0.011f
-                        "MAP_TOOLTIP" -> 0.036f
-                        else -> 0.024f
-                    }
-                    val maxLeftDiff = if (p.zone == "MAP_TOOLTIP") 0.055f else 0.032f
-                    val maxColorDist = if (p.zone == "MAP_TOOLTIP") 130 else 96
+                    val maxGap = if (p.zone == "PHONE") 0.009f else 0.024f
                     val idx = merged.indexOfLast { existing ->
                         if (existing.zone != p.zone) return@indexOfLast false
                         val vGap = (p.top - existing.bottom).toFloat() / fh
@@ -1450,7 +1447,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                             kotlin.math.abs(existing.surface.b - p.surface.b)
                         val overlapX = (minOf(existing.right, p.right) - maxOf(existing.left, p.left)).toFloat()
                         val minW = minOf(existing.right - existing.left, p.right - p.left).coerceAtLeast(1).toFloat()
-                        vGap in -0.008f..maxGap && leftDiff <= maxLeftDiff && colorDist <= maxColorDist && (overlapX / minW) >= 0.40f
+                        vGap in -0.008f..maxGap && leftDiff <= 0.032f && colorDist <= 96 && (overlapX / minW) >= 0.45f
                     }
                     if (idx >= 0) {
                         val ex = merged[idx]
@@ -1732,64 +1729,34 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 matchedActiveEntries.add(activeEntry)
                 activeEntry.lastSeenMs = now
                 activeEntry.missedScans = 0
-                val oldBlk = activeEntry.block
-
-                // If a gray typing bubble or partial text just grew with more words OR shifted GRAY -> WHITE, update cleanly!
-                val oldWords = oldBlk.english.split(Regex("\\s+")).count { it.any(Char::isLetter) }
-                val candWords = cand.text.split(Regex("\\s+")).count { it.any(Char::isLetter) }
-                val isTextExpanded = (cand.text.length >= oldBlk.english.length + 6 && candWords > oldWords) ||
-                    (candWords >= oldWords + 2)
-                val oldLuma = hexColorLuma(oldBlk.bgColorHex)
-                val newLuma = hexColorLuma(cand.bgColorHex)
-                val bubbleColorShifted = cand.zone == "PHONE" &&
-                    ((newLuma >= 198 && oldLuma < 190) || kotlin.math.abs(newLuma - oldLuma) >= 34)
-
-                if (isTextExpanded) {
-                    val normKey = cand.text.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
-                    val key = "${cand.zone}:$normKey"
-                    if (translatingInPlaceKeys.size < 4 && translatingInPlaceKeys.add(key)) {
-                        translateAndShowInPlaceBlock(cand, key)
-                    }
-                    continue
-                }
-
-                if (bubbleColorShifted) {
-                    activeEntry.block = oldBlk.copy(
-                        bgColorHex = cand.bgColorHex,
-                        textColorHex = cand.textColorHex
-                    )
-                    activeEntry.boxFingerprint = cand.boxFingerprint
-                    phonePositionUpdated = true
-                }
-
                 // Steady anti-jitter tracking for PHONE:
                 // - Stationary right-bottom incoming notifications: lock position completely unless shifted >= 4.5% (stack push)
                 // - Swaying held smartphone: ignore tiny OCR jitter (< 1.8% / < 3.5deg) and apply smooth 50% EMA damping + size lock!
                 if (cand.zone == "PHONE") {
-                    val curBlk = activeEntry.block
-                    val isStationaryRightNotif = curBlk.leftNorm >= 0.56f &&
-                        curBlk.topNorm >= 0.36f &&
-                        kotlin.math.abs(curBlk.angleDeg) <= 5.0f &&
+                    val oldBlk = activeEntry.block
+                    val isStationaryRightNotif = oldBlk.leftNorm >= 0.56f &&
+                        oldBlk.topNorm >= 0.36f &&
+                        kotlin.math.abs(oldBlk.angleDeg) <= 5.0f &&
                         kotlin.math.abs(cand.angleDeg) <= 5.0f
                     val moveDeadband = if (isStationaryRightNotif) 0.045f else 0.018f
-                    val dx = kotlin.math.abs(curBlk.leftNorm - cand.leftNorm)
-                    val dy = kotlin.math.abs(curBlk.topNorm - cand.topNorm)
-                    val dAngle = kotlin.math.abs(curBlk.angleDeg - cand.angleDeg)
+                    val dx = kotlin.math.abs(oldBlk.leftNorm - cand.leftNorm)
+                    val dy = kotlin.math.abs(oldBlk.topNorm - cand.topNorm)
+                    val dAngle = kotlin.math.abs(oldBlk.angleDeg - cand.angleDeg)
                     val moved = dx >= moveDeadband || dy >= moveDeadband || (!isStationaryRightNotif && dAngle >= 3.5f)
                     activeEntry.boxFingerprint = cand.boxFingerprint
                     if (moved) {
                         val alpha = if (isStationaryRightNotif) 0.70f else 0.50f
-                        val newLeft = curBlk.leftNorm + alpha * (cand.leftNorm - curBlk.leftNorm)
-                        val newTop = curBlk.topNorm + alpha * (cand.topNorm - curBlk.topNorm)
+                        val newLeft = oldBlk.leftNorm + alpha * (cand.leftNorm - oldBlk.leftNorm)
+                        val newTop = oldBlk.topNorm + alpha * (cand.topNorm - oldBlk.topNorm)
                         // Lock box dimensions unless genuinely changed >= 3.5% so font size never bounces!
-                        val newW = if (kotlin.math.abs(curBlk.widthNorm - cand.widthNorm) >= 0.035f) {
-                            curBlk.widthNorm + 0.45f * (cand.widthNorm - curBlk.widthNorm)
-                        } else curBlk.widthNorm
-                        val newH = if (kotlin.math.abs(curBlk.heightNorm - cand.heightNorm) >= 0.035f) {
-                            curBlk.heightNorm + 0.45f * (cand.heightNorm - curBlk.heightNorm)
-                        } else curBlk.heightNorm
-                        val newAngle = if (isStationaryRightNotif) 0f else (curBlk.angleDeg + 0.45f * (cand.angleDeg - curBlk.angleDeg))
-                        activeEntry.block = curBlk.copy(
+                        val newW = if (kotlin.math.abs(oldBlk.widthNorm - cand.widthNorm) >= 0.035f) {
+                            oldBlk.widthNorm + 0.45f * (cand.widthNorm - oldBlk.widthNorm)
+                        } else oldBlk.widthNorm
+                        val newH = if (kotlin.math.abs(oldBlk.heightNorm - cand.heightNorm) >= 0.035f) {
+                            oldBlk.heightNorm + 0.45f * (cand.heightNorm - oldBlk.heightNorm)
+                        } else oldBlk.heightNorm
+                        val newAngle = if (isStationaryRightNotif) 0f else (oldBlk.angleDeg + 0.45f * (cand.angleDeg - oldBlk.angleDeg))
+                        activeEntry.block = oldBlk.copy(
                             leftNorm = newLeft,
                             topNorm = newTop,
                             widthNorm = newW,
@@ -1810,10 +1777,8 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                 prev.zone == cand.zone &&
                     kotlin.math.abs(pCx - candCx) <= tol &&
                     kotlin.math.abs(pCy - candCy) <= tol &&
-                    kotlin.math.abs(prev.widthNorm - cand.widthNorm) <= 0.12f &&
-                    (isSimilarText(prev.text, cand.text) ||
-                        isNearlyIdenticalPopupText(prev.text, cand.text) ||
-                        hasPartialEnglishWordOverlap(prev.text, cand.text))
+                    kotlin.math.abs(prev.widthNorm - cand.widthNorm) <= 0.075f &&
+                    (isSimilarText(prev.text, cand.text) || isNearlyIdenticalPopupText(prev.text, cand.text))
             }
 
             if (prevPending != null) {
@@ -1825,16 +1790,12 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     firstSeenMs = prevPending.firstSeenMs,
                     lastSeenMs = now
                 )
-                val isStillGrowingGray = cand.zone == "PHONE" &&
-                    cand.text.length > prevPending.text.length + 2 &&
-                    hexColorLuma(cand.bgColorHex) in 95..200 &&
-                    (now - updated.firstSeenMs) < 1400L
                 val requiredTicks = if (isFilterPopupHudEnabled) 2 else 1
-                if (ticks >= requiredTicks && !isStillGrowingGray) {
+                if (ticks >= requiredTicks) {
                     if (!hasDanglingMidWordTypingTail(bestText) || (now - updated.firstSeenMs) >= 1400L) {
                         val normKey = bestText.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
                         val key = "${updated.zone}:$normKey"
-                        if (translatingInPlaceKeys.size < 4 && translatingInPlaceKeys.add(key)) {
+                        if (translatingInPlaceKeys.size < 6 && translatingInPlaceKeys.add(key)) {
                             translateAndShowInPlaceBlock(updated, key)
                         }
                     } else {
@@ -1844,25 +1805,17 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     nextPending.add(updated)
                 }
             } else {
-                // Fast-path 1-frame translation ONLY for:
-                // 1. MAP_TOOLTIP (strictly emitted ONLY on 2D Pause Map -> zero 3D sign traffic while driving!)
-                // 2. Crisp WHITE finished right-bottom phone notification (gray typing bubble waits 1 tick to finish)
-                val candBgLuma = hexColorLuma(cand.bgColorHex)
-                val isGrayTypingRightNotif = cand.zone == "PHONE" &&
-                    cand.leftNorm >= 0.54f &&
-                    cand.topNorm >= 0.34f &&
-                    candBgLuma in 95..200
+                // Fast-path 1-frame translation for crisp horizontal right-side incoming phone notifications
+                // so short-to-medium popups translate IMMEDIATELY before fading out!
                 val isFastRightPhoneNotif = cand.zone == "PHONE" &&
                     cand.leftNorm >= 0.56f &&
                     cand.topNorm >= 0.36f &&
                     kotlin.math.abs(cand.angleDeg) <= 5.0f &&
-                    !isGrayTypingRightNotif &&
                     !hasDanglingMidWordTypingTail(cand.text)
-                val isFastMapCard = cand.zone == "MAP_TOOLTIP"
-                if (isFastMapCard || isFastRightPhoneNotif || !isFilterPopupHudEnabled) {
+                if (isFastRightPhoneNotif || !isFilterPopupHudEnabled) {
                     val normKey = cand.text.lowercase().replace(Regex("[^a-z0-9 ]"), "").trim().take(56)
                     val key = "${cand.zone}:$normKey"
-                    if (translatingInPlaceKeys.size < 4 && translatingInPlaceKeys.add(key)) {
+                    if (translatingInPlaceKeys.size < 6 && translatingInPlaceKeys.add(key)) {
                         translateAndShowInPlaceBlock(cand, key)
                     }
                 } else {
@@ -1897,15 +1850,6 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
         val toRemove = activeInPlaceEntries.filter(predicate)
         if (toRemove.isEmpty()) return false
         return activeInPlaceEntries.removeAll(toRemove.toSet())
-    }
-
-    private fun hexColorLuma(hex: String): Int {
-        return try {
-            val c = Color.parseColor(hex)
-            (Color.red(c) * 30 + Color.green(c) * 59 + Color.blue(c) * 11) / 100
-        } catch (_: Exception) {
-            40
-        }
     }
 
     private fun hasPartialEnglishWordOverlap(a: String, b: String): Boolean {
@@ -1996,9 +1940,7 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     val exCy = b.topNorm + b.heightNorm * 0.5f
                     kotlin.math.abs(exCx - newCx) <= 0.08f &&
                         kotlin.math.abs(exCy - newCy) <= 0.05f &&
-                        isSimilarThai(b.thai, newBlock.thai) &&
-                        newBlock.english.length <= b.english.length + 4 &&
-                        kotlin.math.abs(hexColorLuma(b.bgColorHex) - hexColorLuma(newBlock.bgColorHex)) < 25
+                        isSimilarThai(b.thai, newBlock.thai)
                 }
                 if (existingSame != null) {
                     existingSame.lastSeenMs = now
@@ -2006,24 +1948,15 @@ class HeadlessTranslationEngine(private val appContext: Context) : TextToSpeech.
                     return@launch
                 }
 
-                // Replace directly overlapping patch or expanded typing predecessor in the same zone
-                val yThresh = if (newBlock.zone == "PHONE" || newBlock.zone == "MAP_TOOLTIP") 0.036f else 0.08f
+                // Replace only directly overlapping patch in the same zone
+                val yThresh = if (newBlock.zone == "PHONE" || newBlock.zone == "MAP_TOOLTIP") 0.032f else 0.08f
                 removeActiveInPlaceIf { existing ->
                     val b = existing.block
                     val exCx = b.leftNorm + b.widthNorm * 0.5f
                     val exCy = b.topNorm + b.heightNorm * 0.5f
-                    val overlapX = minOf(b.leftNorm + b.widthNorm, newBlock.leftNorm + newBlock.widthNorm) - maxOf(b.leftNorm, newBlock.leftNorm)
-                    val overlapY = minOf(b.topNorm + b.heightNorm, newBlock.topNorm + newBlock.heightNorm) - maxOf(b.topNorm, newBlock.topNorm)
-                    val boxesOverlap = overlapX > 0.015f && overlapY > 0.008f
-                    val isExpandedPredecessor = b.zone == newBlock.zone &&
-                        kotlin.math.abs(exCx - newCx) <= 0.14f &&
-                        kotlin.math.abs(exCy - newCy) <= 0.10f &&
-                        hasPartialEnglishWordOverlap(b.english, newBlock.english)
                     (b.zone == newBlock.zone &&
                         kotlin.math.abs(exCx - newCx) <= 0.08f &&
                         kotlin.math.abs(exCy - newCy) <= yThresh) ||
-                        (b.zone == newBlock.zone && boxesOverlap) ||
-                        isExpandedPredecessor ||
                         isSimilarThai(b.thai, newBlock.thai)
                 }
                 activeInPlaceEntries.add(
